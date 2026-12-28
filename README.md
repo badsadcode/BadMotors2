@@ -33,3 +33,7 @@ A car is made like this:
 Metres, +Y up, nose along +Z; the car's left is +X. What a game needs is in `extras.noor` of the nodes and in `asset.extras.vehicle`.
 
 `Checking/` compares our GLBs with those of the old version. `tools/dump-old.mjs` makes the old ones; it only reads the old project.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
