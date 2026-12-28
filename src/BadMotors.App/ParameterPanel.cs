@@ -11,7 +11,7 @@ namespace BadMotors.App;
 
 /// <summary>
 /// Builds itself from <see cref="CarControl"/> and <see cref="CarOption"/>: a fold for each part of the car, with its options, its main sliders and its fine ones.
-/// A bright label means that the recipe sets this value; a grey one still follows the era and the seed.
+/// A bright label means that the recipe sets this value; a grey one still follows the era and the seed. What makes no sense on the car, such as tail fins on a truck, is hidden.
 /// </summary>
 public sealed class ParameterPanel : StackPanel
 {
@@ -22,7 +22,7 @@ public sealed class ParameterPanel : StackPanel
     public void Bind(EditorSession session)
     {
         _session = session;
-        foreach (string group in new[] { "Overall", "Front", "Cabin", "Sides", "Rear", "Wheels", "Paint" }) Children.Add(Group(group));
+        foreach (string group in new[] { "Overall", "Front", "Cabin", "Sides", "Rear", "Truck", "Wheels", "Paint", "Wasteland" }) Children.Add(Group(group));
         session.RecipeChanged += Refresh;
     }
 
@@ -44,6 +44,13 @@ public sealed class ParameterPanel : StackPanel
         if (name == "Paint") rows.Children.Add(Paints());
         foreach (var option in CarOption.All.Where(o => o.Group == name)) rows.Children.Add(Choice(option));
         foreach (var slider in CarControl.All.Where(c => c.Group == name && c.Main)) rows.Children.Add(Slider(slider));
+        if (name == "Paint")
+        {
+            rows.Children.Add(Words("Lettering", "your company", 18, r => r.Text, (r, text) => r with { Text = text }));
+            rows.Children.Add(Words("Number", "from the seed", 6, r => r.Number, (r, text) => r with { Number = text }));
+            rows.Children.Add(Words("Lettering colour", "#rrggbb, or automatic", 7, r => r.Ink, (r, text) => r with { Ink = text }, text => Designer.IsColour(text)));
+            rows.Children.Add(new PicturePanel(_session));
+        }
         CarControl[] fine = [.. CarControl.All.Where(c => c.Group == name && !c.Main)];
         if (fine.Length > 0)
         {
@@ -61,7 +68,33 @@ public sealed class ParameterPanel : StackPanel
         }
         var fold = new Expander { Header = name, Content = rows, IsExpanded = name == "Overall" };
         AutomationProperties.SetName(fold, name);
+        string[] keys = [.. CarOption.All.Where(o => o.Group == name).Select(o => o.Key), .. CarControl.All.Where(c => c.Group == name).Select(c => c.Key)];
+        _refresh.Add(() => fold.IsVisible = name == "Paint" || keys.Any(_session.Design.Applies));
         return fold;
+    }
+
+    /// <summary>A line of text in the recipe itself. Empty means that the design decides.</summary>
+    /// <param name="complete">Says whether what's typed so far can be used, for text that has to be a certain way.</param>
+    private Grid Words(string label, string hint, int longest, Func<CarRecipe, string?> read, Func<CarRecipe, string?, CarRecipe> write, Func<string, bool>? complete = null)
+    {
+        var box = new TextBox { MaxLength = longest, MinHeight = 26, PlaceholderText = hint, VerticalContentAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(box, label);
+        box.TextChanged += (_, _) =>
+        {
+            string text = box.Text ?? "";
+            if (text == (read(_session.Recipe) ?? "") || (text != "" && complete?.Invoke(text) == false)) return; // Avalonia tells us late about a text that was only refreshed
+            Edit(label, r => write(r, text == "" ? null : text));
+        };
+        _refresh.Add(() =>
+        {
+            string text = read(_session.Recipe) ?? "";
+            if (box.Text != text) box.Text = text;
+        });
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("124,*"), Margin = new Thickness(0, 1) };
+        Grid.SetColumn(box, 1);
+        grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        grid.Children.Add(box);
+        return grid;
     }
 
     private Grid Choice(CarOption option)
@@ -77,14 +110,14 @@ public sealed class ParameterPanel : StackPanel
 
     private Grid Slider(CarControl control)
     {
-        int decimals = control.Step < 0.01 ? 3 : 2;
+        int decimals = control.Step switch { < 0.01 => 3, < 1 => 2, _ => 0 };
         var slider = new Slider { Minimum = control.Min, Maximum = control.Max, SmallChange = control.Step, LargeChange = control.Step * 10 };
         var box = new NumericUpDown
         {
             Minimum = (decimal)control.Min, Maximum = (decimal)control.Max, Increment = (decimal)control.Step, FormatString = "F" + decimals, NumberFormat = NumberFormatInfo.InvariantInfo,
             ShowButtonSpinner = false, Width = 58, MinWidth = 0, MinHeight = 24, Height = 24, Padding = new Thickness(6, 2), Margin = new Thickness(6, 0, 0, 0), VerticalContentAlignment = VerticalAlignment.Center,
         };
-        void Changed(double value) => Edit(control.Key, r => r.With(control.Key, EditorSession.Snap(control, value)));
+        void Changed(double value) => Edit(control.Key, r => r.With(control.Key, EditorSession.Snap(control, value, _session.Recipe.Type)));
         slider.ValueChanged += (_, e) => Changed(e.NewValue);
         box.ValueChanged += (_, e) =>
         {
@@ -93,7 +126,10 @@ public sealed class ParameterPanel : StackPanel
         _refresh.Add(() =>
         {
             // The design may correct a number that can't work. While dragging, the slider has to stay under the mouse all the same.
-            double value = _session.Recipe.Set?.GetValueOrDefault(control.Key) as double? ?? _session.Design.Number(control.Key)!.Value;
+            if (_session.Design.Number(control.Key) is not { } designed) return;
+            double value = _session.Recipe.Set?.GetValueOrDefault(control.Key) as double? ?? designed;
+            var (min, max) = control.RangeOn(CarType.Get(_session.Recipe.Type));
+            (slider.Minimum, slider.Maximum, box.Minimum, box.Maximum) = (min, max, (decimal)min, (decimal)max);
             slider.Value = value;
             box.Value = Math.Clamp(Math.Round((decimal)value, decimals), box.Minimum, box.Maximum);
         });
@@ -131,6 +167,7 @@ public sealed class ParameterPanel : StackPanel
         }
         _refresh.Add(() =>
         {
+            grid.IsVisible = _session.Design.Applies(key);
             bool own = _session.Recipe.Set?.ContainsKey(key) == true;
             reset.IsVisible = own;
             text.Foreground = Brush(own ? "Ink" : "Muted");
@@ -140,7 +177,7 @@ public sealed class ParameterPanel : StackPanel
 
     private static IBrush? Brush(string name) => Application.Current!.FindResource(name) as IBrush;
 
-    /// <summary>The six paints of the era and a box for any other colour.</summary>
+    /// <summary>The six paints of the type or the era, and a box for any other colour.</summary>
     private StackPanel Paints()
     {
         var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
@@ -155,7 +192,7 @@ public sealed class ParameterPanel : StackPanel
         _refresh.Add(() =>
         {
             swatches.Children.Clear();
-            foreach (string paint in CarEra.Get(_session.Recipe.Era).Paints)
+            foreach (string paint in _session.Paints)
             {
                 var swatch = new Button { Classes = { "swatch" }, Background = new SolidColorBrush(Color.Parse(paint)) };
                 AutomationProperties.SetName(swatch, "Paint " + paint);

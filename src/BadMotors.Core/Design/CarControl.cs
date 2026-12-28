@@ -8,10 +8,20 @@ namespace BadMotors.Core;
 public sealed record CarControl(string Group, string Key, string Label, double Min, double Max, double Step, bool Main)
 {
     /// <summary>The seed and "Surprise me" leave these alone.</summary>
-    public bool Fixed => Key == "round";
+    public bool Fixed => Key is "condition" or "dirt" or "lift" or "oversize" or "fin" or "round";
+
+    /// <summary>What the slider may do on this type: the usual range, stretched where the type itself lies outside it.</summary>
+    public (double Min, double Max) RangeOn(CarType type)
+    {
+        if (type.Bones.GetValueOrDefault(Key) is not { } bone) return (Min, Max);
+        double usual = Convert.ToDouble(bone);
+        return (Math.Min(Min, usual), usual > Max ? Math.Max(Max, Maths.Fixed(usual * 1.1, 2)) : Max);
+    }
 
     public static readonly CarControl[] All =
     [
+        new("Paint", "condition", "Condition", 0, 100, 1, true),
+        new("Paint", "dirt", "Dirt", 0, 100, 1, true),
         new("Overall", "length", "Length", 2.9, 7.5, 0.01, true),
         new("Overall", "width", "Width", 1.35, 2.5, 0.01, true),
         new("Overall", "height", "Height", 1.1, 3, 0.01, true),
@@ -37,6 +47,7 @@ public sealed record CarControl(string Group, string Key, string Label, double M
         new("Cabin", "roofDropR", "Roof fall at rear", 0, 0.25, 0.005, false),
         new("Cabin", "tumblehome", "Glass lean-in", 0.08, 0.42, 0.005, false),
         new("Cabin", "pillarW", "Pillar thickness", 0.02, 0.1, 0.002, false),
+        new("Cabin", "cab", "Cab length", 1.15, 2.6, 0.01, true),
         new("Rear", "tailY", "Tail height", 0.7, 1.75, 0.005, true),
         new("Rear", "beltRearY", "Rear window line", 0.75, 1.75, 0.005, true),
         new("Rear", "tailLean", "Tail lean", -0.05, 0.25, 0.005, true),
@@ -63,6 +74,9 @@ public sealed record CarControl(string Group, string Key, string Label, double M
         new("Rear", "tailLampBottom", "Tail lamp bottom", 0.45, 1.2, 0.005, false),
         new("Rear", "tailLampTop", "Tail lamp top", 0.6, 1.4, 0.005, false),
         new("Rear", "tailLampInner", "Tail lamp inner edge", 0.3, 0.85, 0.01, false),
+        new("Wheels", "lift", "Suspension lift", 0, 0.9, 0.01, true),
+        new("Wheels", "oversize", "Oversize tyres (×)", 1, 2, 0.01, true),
+        new("Rear", "fin", "Tail fins", 0, 0.36, 0.005, true),
         new("Sides", "round", "Roundness", 0, 1.2, 0.02, true),
     ];
 

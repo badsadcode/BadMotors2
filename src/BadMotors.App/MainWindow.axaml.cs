@@ -19,7 +19,9 @@ public sealed partial class MainWindow : Window
     private static readonly FilePickerFileType GlbFiles = new("glTF binary") { Patterns = ["*.glb"] };
 
     private readonly EditorSession _session = new();
-    private readonly List<(Button Tile, string Type, string Era)> _starts = [];
+    private const string AllGroups = "All vehicles";
+    private readonly List<(Button Tile, CarType Type)> _starts = [];
+    private string _shownType = "";
     private bool _updating;
 
     public MainWindow() : this(null) { }
@@ -29,6 +31,8 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         BuildStarts();
+        EraList.ItemsSource = CarEra.All.Select(e => e.Label).ToList();
+        JobList.ItemsSource = CarJob.All.Select(j => j.Label).ToList();
         BuildViewButtons();
         Parameters.Bind(_session);
 
@@ -37,6 +41,16 @@ public sealed partial class MainWindow : Window
         _session.Failed += m => StatusText.Text = m;
         View.Failed += m => StatusText.Text = m;
 
+        GroupList.SelectionChanged += (_, _) => FillShelf();
+        SearchBox.TextChanged += (_, _) => FillShelf();
+        EraList.SelectionChanged += (_, _) =>
+        {
+            if (!_updating && EraList.SelectedIndex >= 0) _session.ChangeEra(CarEra.All[EraList.SelectedIndex].Id);
+        };
+        JobList.SelectionChanged += (_, _) =>
+        {
+            if (!_updating && JobList.SelectedIndex >= 0) _session.ChangeJob(CarJob.All[JobList.SelectedIndex].Id);
+        };
         SeedBox.ValueChanged += (_, e) =>
         {
             if (!_updating && e.NewValue is { } seed) _session.Edit("seed", r => r with { Seed = (long)seed });
@@ -81,19 +95,33 @@ public sealed partial class MainWindow : Window
 
     private void BuildStarts()
     {
-        foreach (var type in CarType.All)
-            foreach (var era in CarEra.All.Where(e => e.Ready))
-            {
-                var content = new StackPanel();
-                var picture = new Uri($"avares://BadMotors/Assets/{type.Id}-{era.Id}.png");
-                if (AssetLoader.Exists(picture)) content.Children.Add(new AvaloniaImage { Source = new Bitmap(AssetLoader.Open(picture)), Height = 58 });
-                content.Children.Add(new TextBlock { Text = $"{type.Label}, {era.Label}", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 1) });
-                var tile = new Button { Classes = { "tile" }, Content = content };
-                AutomationProperties.SetName(tile, $"{type.Label}, {era.Label}");
-                tile.Click += (_, _) => _session.StartFrom(type.Id, era.Id);
-                Starts.Children.Add(tile);
-                _starts.Add((tile, type.Id, era.Id));
-            }
+        foreach (var type in CarType.All.Where(t => t.IsReady))
+        {
+            var content = new StackPanel();
+            var picture = new Uri($"avares://BadMotors/Assets/{type.Id}.png");
+            if (AssetLoader.Exists(picture)) content.Children.Add(new AvaloniaImage { Source = new Bitmap(AssetLoader.Open(picture)), Height = 58 });
+            content.Children.Add(new TextBlock { Text = type.Label, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 1), TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+            var tile = new Button { Classes = { "tile" }, Content = content };
+            ToolTip.SetTip(tile, type.Label);
+            AutomationProperties.SetName(tile, type.Label);
+            tile.Click += (_, _) => _session.StartFrom(type);
+            _starts.Add((tile, type));
+        }
+        GroupList.ItemsSource = _starts.Select(s => s.Type.Group!).Distinct().Append(AllGroups).ToList();
+    }
+
+    /// <summary>Shows one group, or whatever the search finds in all of them.</summary>
+    private void FillShelf()
+    {
+        string[] words = (SearchBox.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var group = GroupList.SelectedItem as string;
+        bool Shown(CarType t) => words.Length > 0
+            ? words.All(w => $"{t.Label} {t.Group} {t.Id}".Contains(w, StringComparison.OrdinalIgnoreCase))
+            : group == AllGroups || t.Group == group;
+        Starts.Children.Clear();
+        foreach (var (tile, type) in _starts) if (Shown(type)) Starts.Children.Add(tile);
+        NothingFound.IsVisible = Starts.Children.Count == 0;
+        Shelf.Offset = default;
     }
 
     private void BuildViewButtons()
@@ -112,17 +140,22 @@ public sealed partial class MainWindow : Window
         _updating = true;
         SeedBox.Value = recipe.Seed ?? 0;
         LevelList.SelectedIndex = recipe.Lod ?? 0;
+        EraList.SelectedIndex = Array.FindIndex(CarEra.All, e => e.Id == recipe.Era);
+        JobList.SelectedIndex = Array.FindIndex(CarJob.All, j => j.Id == (recipe.Purpose ?? "civilian"));
         _updating = false;
         (UndoButton.IsEnabled, RedoButton.IsEnabled) = (_session.CanUndo, _session.CanRedo);
         OpenSlider.IsEnabled = (recipe.Lod ?? 0) == 0; // further away there's nothing behind the doors
         if (!OpenSlider.IsEnabled) OpenSlider.Value = 0;
-        foreach (var (tile, type, era) in _starts) tile.Classes.Set("chosen", type == recipe.Type && era == recipe.Era);
+        foreach (var (tile, type) in _starts) tile.Classes.Set("chosen", type.Id == recipe.Type);
+        if (_shownType == recipe.Type) return;
+        _shownType = recipe.Type;
+        if (GroupList.SelectedItem as string != AllGroups) GroupList.SelectedItem = CarType.Get(recipe.Type).Group; // the shelf follows the car, however it got on screen
     }
 
     private void ShowCar()
     {
         var car = _session.Car!;
-        View.Show(Model.Of(car));
+        View.Show(Model.Of(car, _session.Paint));
         StatusText.Text = car.OpenEdges == 0 ? "" : $"The body gapes at {car.OpenEdges} edges. Please keep this recipe, it's a bug.";
         Facts.Children.Clear();
         Facts.RowDefinitions.Clear();
@@ -133,7 +166,7 @@ public sealed partial class MainWindow : Window
         Fact("Width", $"{size.X:F2} m with mirrors");
         Fact("Height", $"{size.Y:F2} m");
         Fact("Mass", $"about {car.Mass:F0} kg");
-        Fact("Drive", car.FrontWheelDrive ? "front wheels" : "rear wheels");
+        Fact("Drive", car.Drive switch { "front" => "front wheels", "rear" => "rear wheels", _ => "all wheels" });
     }
 
     private void Fact(string name, string value)
@@ -159,21 +192,31 @@ public sealed partial class MainWindow : Window
 
     private void Load(string path)
     {
-        try { _session.Open(CarRecipe.FromJson(File.ReadAllText(path))); }
+        try
+        {
+            var recipe = CarRecipe.FromJson(File.ReadAllText(path));
+            PictureGallery.LoadBeside(path, recipe); // if it isn't there, the paint panel says so
+            _session.Open(recipe);
+        }
         catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException) { StatusText.Text = e.Message; }
     }
 
-    private Task SaveRecipe() => Save("Save recipe", ".motor.json", RecipeFiles, _ => System.Text.Encoding.UTF8.GetBytes(_session.Recipe.ToJson()));
-
-    private Task Export() => Save("Export GLB", ".glb", GlbFiles, name => GlbWriter.Write(CarBuilder.Build(_session.Recipe), name));
-
-    private async Task Save(string title, string ending, FilePickerFileType type, Func<string, byte[]> write)
+    private Task SaveRecipe() => Save("Save recipe", ".motor.json", RecipeFiles, (recipe, path) =>
     {
-        var file = await StorageProvider.SaveFilePickerAsync(new() { Title = title, SuggestedFileName = GlbWriter.DefaultName(_session.Recipe) + ending, FileTypeChoices = [type] });
+        PictureGallery.SaveBeside(path, recipe);
+        return System.Text.Encoding.UTF8.GetBytes(recipe.ToJson());
+    });
+
+    private Task Export() => Save("Export GLB", ".glb", GlbFiles, (recipe, path) => GlbWriter.Write(CarBuilder.Build(recipe), Path.GetFileNameWithoutExtension(path)));
+
+    private async Task Save(string title, string ending, FilePickerFileType type, Func<CarRecipe, string, byte[]> write)
+    {
+        var recipe = _session.Recipe;
+        var file = await StorageProvider.SaveFilePickerAsync(new() { Title = title, SuggestedFileName = GlbWriter.DefaultName(recipe) + ending, FileTypeChoices = [type] });
         if (file?.TryGetLocalPath() is not { } path) return;
         try
         {
-            byte[] bytes = write(Path.GetFileNameWithoutExtension(path));
+            byte[] bytes = await Task.Run(() => write(recipe, path));
             await File.WriteAllBytesAsync(path, bytes);
             StatusText.Text = $"Saved {Path.GetFileName(path)}, {bytes.Length / 1024} kB";
         }

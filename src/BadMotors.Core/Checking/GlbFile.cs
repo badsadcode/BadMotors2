@@ -34,6 +34,19 @@ public sealed class GlbFile
         Nodes = ReadNodes();
     }
 
+    /// <summary>The two pictures of a painted material: its colour, and its lacquer, roughness and metal. Null for a material without.</summary>
+    public (Image Colour, Image Surface)? TexturesOf(string material)
+    {
+        var pbr = Materials.GetValueOrDefault(material)?["pbrMetallicRoughness"];
+        return pbr?["baseColorTexture"] is { } colour && pbr["metallicRoughnessTexture"] is { } surface ? (ReadPicture(colour), ReadPicture(surface)) : null;
+    }
+
+    private Image ReadPicture(JsonNode texture)
+    {
+        int image = (int)_json["textures"]![(int)texture["index"]!]!["source"]!;
+        return Png.Read(View((int)_json["images"]![image]!["bufferView"]!).ToArray());
+    }
+
     private Node[] ReadNodes()
     {
         var nodes = _json["nodes"]!.AsArray();
@@ -56,9 +69,11 @@ public sealed class GlbFile
         return new(material, Vectors("POSITION"), Vectors("NORMAL"), Vectors("TEXCOORD_0"), [.. MemoryMarshal.Cast<byte, ushort>(Bytes((int)p["indices"]!)).ToArray().Select(i => (int)i)]);
     }
 
-    private ReadOnlySpan<byte> Bytes(int accessor)
+    private ReadOnlySpan<byte> Bytes(int accessor) => View((int)_json["accessors"]![accessor]!["bufferView"]!);
+
+    private ReadOnlySpan<byte> View(int index)
     {
-        var view = _json["bufferViews"]![(int)_json["accessors"]![accessor]!["bufferView"]!]!;
+        var view = _json["bufferViews"]![index]!;
         return _data.AsSpan((int)view["byteOffset"]!, (int)view["byteLength"]!);
     }
 }

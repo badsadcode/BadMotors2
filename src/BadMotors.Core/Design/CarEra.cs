@@ -5,8 +5,7 @@ namespace BadMotors.Core;
 /// </summary>
 /// <param name="Paints">Six colours of the time; the seed picks one, seed 0 takes the first for a sedan, the second for a coupe and so on.</param>
 /// <param name="RimSize">Radius of the rim compared with the whole wheel.</param>
-/// <param name="Ready">False while a later stage still has to bring the bodies of this era.</param>
-public sealed record CarEra(string Id, string Label, double RimSize, string[] Paints, Dictionary<string, double> Nudges, Dictionary<string, object> Choices, bool Ready = true)
+public sealed record CarEra(string Id, string Label, double RimSize, string[] Paints, Dictionary<string, double> Nudges, Dictionary<string, object> Choices)
 {
     /// <summary>In the order of the calendar.</summary>
     public static readonly CarEra[] All =
@@ -20,7 +19,7 @@ public sealed record CarEra(string Id, string Label, double RimSize, string[] Pa
             ["charY"] = 0.06, ["charRise"] = -0.02, ["hoodPeak"] = -0.008, ["hoodDome"] = -0.01, },
             new() { ["bumper"] = "bars", ["lamps"] = "pods", ["lampInner"] = 0.8, ["grille"] = "slots", ["grilleBars"] = 11, ["rim"] = "artillery", ["trim"] = "Chrome",
             ["mirror"] = "round", ["handle"] = "chrome", ["crease"] = 36, ["charSharp"] = false, ["flareFront"] = 0, ["flareRear"] = 0, ["pillarW"] = 0.055,
-            ["archSquare"] = 2, ["hood"] = "hinged", ["cowl"] = "none", }, Ready: false),
+            ["archSquare"] = 2, ["hood"] = "hinged", ["cowl"] = "none", }),
         new("30s", "1930s", 0.68, ["#3a1518", "#1f3a38", "#1f2a3d", "#8a7f66", "#191b1d", "#4b5a4a"],
             new() { ["width"] = -0.11, ["height"] = 0.1, ["noseY"] = 0.09, ["cowlY"] = 0.04, ["beltRearY"] = 0.03, ["tailY"] = -0.04, ["lampTop"] = 0.05,
             ["wheelRadius"] = 0.025, ["tyreWidth"] = -0.04, ["screenRun"] = -0.26, ["rearRun"] = -0.05, ["noseLean"] = 0.03, ["noseRound"] = 0.05,
@@ -30,7 +29,7 @@ public sealed record CarEra(string Id, string Label, double RimSize, string[] Pa
             ["hoodPeak"] = -0.008, },
             new() { ["bumper"] = "blade", ["lamps"] = "pods", ["lampInner"] = 0.7, ["grille"] = "slots", ["grilleBars"] = 13, ["rim"] = "wire", ["trim"] = "Chrome",
             ["mirror"] = "round", ["handle"] = "chrome", ["crease"] = 44, ["charSharp"] = false, ["flareFront"] = 0, ["flareRear"] = 0, ["pillarW"] = 0.05,
-            ["archSquare"] = 2, ["hood"] = "hinged", ["cowl"] = "none", }, Ready: false),
+            ["archSquare"] = 2, ["hood"] = "hinged", ["cowl"] = "none", }),
         new("40s", "1940s", 0.58, ["#2c3a33", "#4a1f22", "#23303f", "#6b6450", "#3a3d3c", "#7d7a66"],
             new() { ["rearRun"] = -0.04, ["roofDropF"] = 0.01, ["roofDropR"] = 0.02, ["noseY"] = 0.04, ["tailY"] = -0.04, ["lampTop"] = 0.03, ["width"] = -0.08,
             ["height"] = 0.05, ["tumblehome"] = 0.03, ["screenRun"] = -0.2, ["shoulderIn"] = 0.045, ["shoulderH"] = 0.04, ["noseLean"] = 0.01,
@@ -48,7 +47,7 @@ public sealed record CarEra(string Id, string Label, double RimSize, string[] Pa
             ["charRise"] = -0.03, ["railRound"] = 0.025, ["noseDip"] = 0.03, },
             new() { ["bumper"] = "blade", ["lamps"] = "hooded", ["lampInner"] = 0.68, ["grille"] = "big", ["grilleBars"] = 6, ["rim"] = "hubcap", ["trim"] = "Chrome",
             ["mirror"] = "round", ["handle"] = "chrome", ["crease"] = 44, ["charSharp"] = false, ["flareFront"] = 0, ["flareRear"] = 0, ["pillarW"] = 0.042,
-            ["archSquare"] = 2, ["hood"] = "spine", ["cowl"] = "slots", }, Ready: false),
+            ["archSquare"] = 2, ["hood"] = "spine", ["cowl"] = "slots", }),
         new("60s", "1960s", 0.6, ["#9fb9b0", "#c9b98f", "#7a1f22", "#e4dcc8", "#3f5a73", "#5b6b4d"],
             new() { ["rearRun"] = -0.08, ["roofDropF"] = -0.012, ["roofDropR"] = -0.02, ["noseY"] = 0.02, ["tailY"] = -0.03, ["lampTop"] = 0.03, ["lampBottom"] = -0.01,
             ["width"] = -0.06, ["cowlY"] = -0.01, ["height"] = 0.0, ["tumblehome"] = 0.02, ["screenRun"] = -0.08, ["shoulderIn"] = 0.03, ["shoulderH"] = 0.03,
@@ -96,6 +95,9 @@ public sealed record CarEra(string Id, string Label, double RimSize, string[] Pa
 
     /// <summary>The time of bumper guards, before lamps for reversing.</summary>
     public static bool IsBefore1970(string era) => era is "20s" or "30s" or "40s" or "50s" or "60s";
+
+    /// <summary>Before the eighties there was little plastic outside, and lamps had chrome round them.</summary>
+    public static bool IsBefore1980(string era) => IsBefore1970(era) || era == "70s";
 
     public static CarEra Get(string id) => All.FirstOrDefault(e => e.Id == id) ?? throw new FormatException($"Unknown era \"{id}\". There are: {string.Join(", ", All.Select(e => e.Id))}.");
 }

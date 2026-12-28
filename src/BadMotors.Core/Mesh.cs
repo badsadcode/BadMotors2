@@ -27,11 +27,15 @@ public enum Patch { None, Band, Side, Hood, Deck, Roof, Screen, Rear, Under }
 public enum Chart { None, Front, Rear, Side, Top, Under, Other }
 
 /// <summary>Where a face comes from: its patch, its cell in that patch, and the side of the car (1 left, -1 right, 0 doesn't matter).</summary>
-public sealed record FaceTag(Patch Patch = Patch.None, int I = 0, int J = 0, int Side = 0, Chart Chart = Chart.None)
+/// <param name="Near">For a small piece that isn't part of the skin itself: the patch it lies on, whose second colour it shares.</param>
+public sealed record FaceTag(Patch Patch = Patch.None, int I = 0, int J = 0, int Side = 0, Chart Chart = Chart.None, Patch Near = Patch.None)
 {
     public static readonly FaceTag Plain = new();
     /// <summary>Faces that belong to no view of the template, such as the edge of a door.</summary>
     public static readonly FaceTag Hidden = new(Chart: Chart.Other);
+
+    /// <summary>The patch that decides the colour.</summary>
+    public Patch ColourPatch => Near == Patch.None ? Patch : Near;
 }
 
 /// <summary>One edge on the rim of a group of faces, with the normals at both ends.</summary>

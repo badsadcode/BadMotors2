@@ -66,6 +66,9 @@ public sealed class BodySkin
     public required double FloorY { get; init; }
     /// <summary>Where a column of the band meets the shoulder, as Z.</summary>
     public required Func<double, double> ShoulderZ { get; init; }
+    /// <summary>Height of the roof in the middle, and half its width, at a place along the car.</summary>
+    public required Func<double, double> RoofY { get; init; }
+    public required Func<double, double> RoofX { get; init; }
 
     /// <summary>A point on the band between columns and rows. `side` is 1 for the left of the car, -1 for the right.</summary>
     public SurfacePoint BandAt(double column, double row, int side = 1)

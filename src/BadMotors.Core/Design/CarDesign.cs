@@ -11,11 +11,17 @@ public sealed class CarDesign
 {
     // ---- what it is
     public string Type { get; set; } = "sedan";
-    /// <summary>The everyday type this one is derived from. For an everyday type: itself.</summary>
+    /// <summary>The everyday type a character is derived from. For an everyday type: itself.</summary>
     public string Kind { get; set; } = "sedan";
     public string Era { get; set; } = "80s";
     public string Purpose { get; set; } = "civilian";
     public string Paint { get; set; } = "#888888";
+    /// <summary>100 is new, 0 a wreck.</summary>
+    public double Condition { get; set; } = 100;
+    /// <summary>0 is clean, 100 filthy.</summary>
+    public double Dirt { get; set; }
+    /// <summary>What's painted on it; "auto" leaves that to the job.</summary>
+    public string Livery { get; set; } = "auto";
 
     // ---- bones
     public double Length { get; set; } = 4.5;
@@ -142,12 +148,111 @@ public sealed class CarDesign
     public string Duo { get; set; } = "none";
     public string Tyres { get; set; } = "road";
 
-    // ---- only for bodies of later stages. The skin already knows them
-    /// <summary>Free-standing fenders from before the war, or null.</summary>
+    // ---- choices only some cars have. Those that make no sense on a car are removed by the designer, see Applies
+    public string Tails { get; set; } = "wide";
+    public string Cover { get; set; } = "none";
+    public string Topper { get; set; } = "none";
+    public string Spear { get; set; } = "none";
+    public string Skirts { get; set; } = "none";
+    public string Rack { get; set; } = "none";
+    public string Bull { get; set; } = "none";
+    public string Steps { get; set; } = "none";
+    public string Poptop { get; set; } = "none";
+    public string Camper { get; set; } = "none";
+    public string Awning { get; set; } = "none";
+    public string Shell { get; set; } = "complete";
+    public string Armour { get; set; } = "none";
+    public string Ram { get; set; } = "none";
+    public string Spikes { get; set; } = "none";
+    public string Blower { get; set; } = "none";
+    public string Pipes { get; set; } = "none";
+    public string Aerials { get; set; } = "none";
+    /// <summary>How far the body is raised above its wheels.</summary>
+    public double Lift { get; set; }
+    /// <summary>Tyres this much larger than the arches were made for.</summary>
+    public double Oversize { get; set; } = 1;
+    /// <summary>Height of the tail fins.</summary>
+    public double Fin { get; set; }
+
+    // ---- bodies of their own kind
+    public bool PanelVan { get; set; }
+    /// <summary>A van with windows and seats all the way back.</summary>
+    public bool Glazed { get; set; }
+    /// <summary>Rows of seats behind the front ones, when there's more than one.</summary>
+    public int? Rows { get; set; }
+    /// <summary>A van's sliding door, on the right only.</summary>
+    public bool SideDoor { get; set; }
+    /// <summary>Back doors that slide instead of swinging.</summary>
+    public bool Sliders { get; set; }
+    /// <summary>A kitchen and a bed in the back of a van.</summary>
+    public bool Galley { get; set; }
+    /// <summary>Depth of a pickup's bed.</summary>
+    public double Bed { get; set; }
+    public bool Cladding { get; set; }
+    public string EngineAt { get; set; } = "front";
+    /// <summary>front, rear or all, or null for what's usual.</summary>
+    public string? Drive { get; set; }
+    /// <summary>Air for an engine behind the seats.</summary>
+    public bool Intakes { get; set; }
+    public bool Louvres { get; set; }
+    public bool Rollbar { get; set; }
+    /// <summary>Army paint: no shine.</summary>
+    public bool Matte { get; set; }
+    /// <summary>A field car: hardware you can reach with cold hands.</summary>
+    public bool Field { get; set; }
+    public bool Winch { get; set; }
+    public bool RoofRing { get; set; }
+
+    // ---- windows
+    /// <summary>A window behind the back door, in cars whose roof doesn't run on to the tail.</summary>
+    public bool SixLight { get; set; }
+    /// <summary>A coupe's side window that reaches the rear pillar.</summary>
+    public bool LongQuarter { get; set; }
+    /// <summary>No glass at the back.</summary>
+    public bool Blind { get; set; }
+    /// <summary>Width of the paint round the rearmost side window and round the rear window, if it isn't the usual.</summary>
+    public double? QuarterPane { get; set; }
+    public double? RearPane { get; set; }
+    /// <summary>Radius of rounded window corners, or 0 for sharp ones.</summary>
+    public double SoftGlass { get; set; }
+    public bool SplitScreen { get; set; }
+
+    // ---- trimmings
+    /// <summary>The ring round a single lamp. Without one the lamp sits in a square of paint.</summary>
+    public Material? LampRing { get; set; }
+    /// <summary>"fender" for lamps that grow out of a fender.</summary>
+    public string? LampOn { get; set; }
+    public bool LampPaint { get; set; }
+    public bool Blinkers { get; set; }
+    public bool Bullets { get; set; }
+    public bool BumperPaint { get; set; }
+    public bool BrightGrille { get; set; }
+    /// <summary>The rain gutter round the roof, or null.</summary>
+    public Material? Gutter { get; set; }
+    public double GutterLip { get; set; } = 1;
+    public bool FenderTrim { get; set; }
+    public bool FoldedTop { get; set; } = true;
+    /// <summary>How far a spare wheel and the number plate on the tail are off the middle.</summary>
+    public double SpareX { get; set; }
+    public double PlateX { get; set; }
+
+    // ---- colours of its own
+    public string? Canvas { get; set; }
+    public string? Paint2 { get; set; }
+    public string? WheelPaint { get; set; }
+
+    // ---- free-standing fenders and other old bodies
+    /// <summary>none, bolted (flat ones on the side of the body) or round (standing free over the wheels).</summary>
+    public string Wings { get; set; } = "none";
+    /// <summary>The kind of fender from before the war, or null: blade (a thin curved sheet) or full (a rounded shell).</summary>
     public string? Fender { get; set; }
+    /// <summary>A plated shell round the radiator.</summary>
+    public bool Radiator { get; set; }
     /// <summary>Width at the radiator and at the tail compared with the cabin, for cars with a fender.</summary>
     public double Prow { get; set; } = 1;
     public double Stern { get; set; } = 1;
+    /// <summary>Height of the running board, if it isn't the usual.</summary>
+    public double? StepY { get; set; }
     /// <summary>Radius of the opening in a body whose wheels stand beside it.</summary>
     public double? BodyArch { get; set; }
     public double? ArchR { get; set; }
@@ -157,27 +262,94 @@ public sealed class CarDesign
     /// <summary>A body folded from flat plates.</summary>
     public bool Facet { get; set; }
 
+    // ---- trucks
+    /// <summary>The body on the frame behind the cab, or null for anything that isn't a truck.</summary>
+    public string? Load { get; set; }
+    /// <summary>Height of its floor and of its sides, its width, and its top if that isn't the usual.</summary>
+    public double LoadY { get; set; }
+    public double LoadH { get; set; } = 0.5;
+    public double? LoadW { get; set; }
+    public double? LoadTop { get; set; }
+    /// <summary>Axles at the back.</summary>
+    public int Axles { get; set; } = 1;
+    /// <summary>Two wheels on each end of the back axles.</summary>
+    public bool Twin { get; set; }
+    public string Cargo { get; set; } = "none";
+    public string Aboard { get; set; } = "none";
+    public string Fuel { get; set; } = "none";
+    public string Stack { get; set; } = "none";
+    public string Gear { get; set; } = "none";
+    public string Locker { get; set; } = "none";
+    public string Front { get; set; } = "none";
+    public string Visor { get; set; } = "none";
+
+    // ---- big rigs, see stage five
+    public string Trailer { get; set; } = "none";
+    public double TrailerL { get; set; }
+    /// <summary>Length of the bunk behind the cab.</summary>
+    public double Sleeper { get; set; }
+    public double TallSleeper { get; set; }
+    public bool Us { get; set; }
+    public bool Quarter { get; set; }
+    public string? Dress { get; set; }
+
     public bool IsPickup => Cab is not null;
+    public bool IsTruck => Load is not null;
+    public bool IsCoupe => Doors == 2;
+    /// <summary>A pickup or truck with a second row of seats.</summary>
+    public bool HasCrewCab => IsPickup && Doors == 4;
+    public bool RearEngine => EngineAt == "rear";
+    public bool RoundWings => Wings == "round";
+    /// <summary>No roof at all, or none over the front seats.</summary>
+    public bool IsOpen => Top is "open" or "targa";
+    /// <summary>A bed or box with sides stands between the back wheels of an old truck; every other body is a wide deck above them.</summary>
+    public bool BedBetweenWheels => Load is "planks" or "canvas" or "express";
 
     public Material TrimMaterial => Trim == "Chrome" ? Material.Chrome : Material.Trim;
+    public Material SeatMaterial => Leather == "none" ? Material.Interior : Material.Leather;
 
     // ---- by name, for sliders and recipes
     private static readonly Dictionary<string, PropertyInfo> ByKey = typeof(CarDesign).GetProperties().Where(p => p.CanWrite).ToDictionary(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name));
+    private static readonly CarDesign Plain = new();
+    private HashSet<string> _removed = [];
 
-    public static bool Has(string key) => ByKey.ContainsKey(key);
+    public static bool IsKnown(string key) => ByKey.ContainsKey(key);
+
+    /// <summary>False for a setting that makes no sense on this car, such as tail fins on a truck.</summary>
+    public bool Applies(string key) => ByKey.ContainsKey(key) && !_removed.Contains(key);
+
+    /// <summary>Takes settings off this car. They keep a value that does nothing.</summary>
+    public void Remove(params ReadOnlySpan<string> keys)
+    {
+        foreach (string key in keys)
+        {
+            ByKey[key].SetValue(this, ByKey[key].GetValue(Plain));
+            _removed.Add(key);
+        }
+    }
 
     /// <summary>A number by its recipe name, or null if this car doesn't have it.</summary>
-    public double? Number(string key) => ByKey.TryGetValue(key, out var p) && p.GetValue(this) is { } v and (double or int) ? Convert.ToDouble(v) : null;
+    public double? Number(string key) => Applies(key) && ByKey[key].GetValue(this) is { } v and (double or int) ? Convert.ToDouble(v) : null;
 
     /// <summary>A choice by its recipe name, or null.</summary>
-    public string? Choice(string key) => ByKey.TryGetValue(key, out var p) ? p.GetValue(this) as string : null;
+    public string? Choice(string key) => Applies(key) ? ByKey[key].GetValue(this) as string : null;
 
     public void Set(string key, object value)
     {
         var p = ByKey[key];
         var type = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
-        p.SetValue(this, type == value.GetType() ? value : Convert.ChangeType(value, type));
+        p.SetValue(this, type == value.GetType() ? value : type.IsEnum ? Enum.Parse(type, (string)value) : Convert.ChangeType(value, type));
     }
 
-    public CarDesign Clone() => (CarDesign)MemberwiseClone();
+    public void Set(IEnumerable<KeyValuePair<string, object>> values)
+    {
+        foreach (var (key, value) in values) Set(key, value);
+    }
+
+    public CarDesign Clone()
+    {
+        var copy = (CarDesign)MemberwiseClone();
+        copy._removed = [.. _removed];
+        return copy;
+    }
 }

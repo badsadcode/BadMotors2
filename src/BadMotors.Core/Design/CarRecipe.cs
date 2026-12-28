@@ -26,6 +26,13 @@ public sealed record CarRecipe
     /// <summary>Numbers (double) and choices (string) that replace those of the design. This is what the sliders write.</summary>
     public SortedDictionary<string, object>? Set { get; init; }
     public string? Paint { get; init; }
+    /// <summary>Lettering on the flanks, up to 18 characters, and a number of up to 6.</summary>
+    public string? Text { get; init; }
+    public string? Number { get; init; }
+    /// <summary>Colour of the lettering. Without it, whatever can be read on the paint.</summary>
+    public string? Ink { get; init; }
+    /// <summary>The name of a picture you painted yourself, see <see cref="PictureGallery"/>.</summary>
+    public string? Art { get; init; }
     /// <summary>Level of detail: 0 close by, 1 in the middle, 2 far away.</summary>
     public int? Lod { get; init; }
     public CarInclude? Include { get; init; }

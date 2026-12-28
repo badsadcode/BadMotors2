@@ -32,7 +32,7 @@ internal sealed partial class BodyBuilder
             Mesh = _mesh, Faces = faces, OpenEdges = open, Columns = _columns,
             Places = new(_shape.HalfLength, -_shape.HalfLength, _shape.FrontAxle, _shape.RearAxle, _shape.ScreenFoot, _shape.RearFoot, _roofFront, _roofRear),
             Band = _band, House = _house, Hood = _hood, Deck = _deck, Roof = _roof,
-            FloorHalfWidth = floorHalfWidth, FloorY = floorY, ShoulderZ = ShoulderZ, Outward = Outward,
+            FloorHalfWidth = floorHalfWidth, FloorY = floorY, ShoulderZ = ShoulderZ, RoofY = RoofY, RoofX = RoofX, Outward = Outward,
         };
     }
 

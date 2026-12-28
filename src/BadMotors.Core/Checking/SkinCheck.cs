@@ -23,7 +23,7 @@ public static class SkinCheck
 
     private static string? Compare(JsonElement old)
     {
-        var design = ReadDesign(old.GetProperty("design"));
+        var design = DesignCheck.Read(old.GetProperty("design"));
         var skin = BodyBuilder.Build(design, DetailLevel.For(design, old.GetProperty("lod").GetInt32()));
         var patches = old.GetProperty("patches");
         foreach (var (name, grid) in new[] { ("band", skin.Band), ("house", skin.House), ("hood", skin.Hood), ("deck", skin.Deck), ("roof", skin.Roof) })
@@ -37,24 +37,5 @@ public static class SkinCheck
         if (skin.Mesh.Points.Count != old.GetProperty("points").GetInt32()) return $"{skin.Mesh.Points.Count} points instead of {old.GetProperty("points")}";
         if (skin.OpenEdges != old.GetProperty("rim").GetInt32()) return $"{skin.OpenEdges} open edges instead of {old.GetProperty("rim")}";
         return null;
-    }
-
-    /// <summary>Takes what the skin needs from an old design and skips the rest.</summary>
-    private static CarDesign ReadDesign(JsonElement json)
-    {
-        var design = new CarDesign();
-        foreach (var p in json.EnumerateObject().Where(p => CarDesign.Has(p.Name)))
-        {
-            object? value = p.Value.ValueKind switch
-            {
-                JsonValueKind.Number => p.Value.GetDouble(),
-                JsonValueKind.String => p.Value.GetString(),
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                _ => null,
-            };
-            if (value is not null) design.Set(p.Name, value);
-        }
-        return design;
     }
 }

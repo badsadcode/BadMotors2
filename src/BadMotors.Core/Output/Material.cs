@@ -4,6 +4,7 @@ namespace BadMotors.Core;
 public enum Material
 {
     Paint, Paint2, Glass, GlassDark, Chrome, Trim, Plastic, Rubber, Rim, Interior, Leather, Underbody, Mechanical, LightHead, LightTail, LightIndicator, LightReverse, Canvas, Wood, Plate,
+    LightBeacon, LensDead, WoodPale, Cargo, Gravel, Sand, Scrap, Roof, Coal, Hay, Lining, Seat, Fabric, Frame, Bin,
 }
 
 /// <summary>How a slot looks when it's new. Colours are written like #rrggbb.</summary>
@@ -33,7 +34,57 @@ public sealed record MaterialLook(string Colour, double Metal, double Rough, dou
         [Material.Canvas] = new("#2b2b2c", 0, 0.95),
         [Material.Wood] = new("#6a4527", 0, 0.6),
         [Material.Plate] = new("#e9e6da", 0, 0.6),
+        [Material.LightBeacon] = new("#1c48d8", 0, 0.1, Glow: "#2050ff"),
+        [Material.LensDead] = new("#1b1c1c", 0, 0.6),
+        [Material.WoodPale] = new("#a5824f", 0, 0.75),
+        [Material.Cargo] = new("#8a3a24", 0.1, 0.6),
+        [Material.Gravel] = new("#857f72", 0, 1),
+        [Material.Sand] = new("#b89a63", 0, 1),
+        [Material.Scrap] = new("#6d5240", 0.45, 0.78),
+        [Material.Roof] = new("#54585a", 0.1, 0.75),
+        [Material.Coal] = new("#131314", 0.1, 0.7),
+        [Material.Hay] = new("#b3984a", 0, 1),
+        [Material.Lining] = new("#a79f8b", 0, 0.8),
+        [Material.Seat] = new("#6b3a2a", 0, 0.7),
+        [Material.Fabric] = new("#b4562a", 0, 0.95),
+        [Material.Frame] = new("#888888", 0.2, 0.45),
+        [Material.Bin] = new("#2f4a38", 0, 0.7),
     };
 
     public static MaterialLook Of(Material material) => Looks[material];
+
+    /// <summary>What age does to everything that isn't painted metal: the colour it goes to, how far, how much rougher it gets and which share of its shine it loses.</summary>
+    private static readonly Dictionary<Material, (string Colour, double Share, double Rougher, double Duller)> Age = new()
+    {
+        [Material.Chrome] = ("#8a6a4c", 0.55, 0.4, 0.35), [Material.Rim] = ("#6d4429", 0.7, 0.5, 0.6), [Material.Mechanical] = ("#5c3a24", 0.7, 0.3, 0.5),
+        [Material.Trim] = ("#5b5a56", 0.4, 0.3, 0), [Material.Plastic] = ("#6a6862", 0.45, 0.2, 0), [Material.Rubber] = ("#55524c", 0.35, 0.1, 0),
+        [Material.Glass] = ("#565a50", 0.3, 0.15, 0), [Material.GlassDark] = ("#454840", 0.3, 0.2, 0), [Material.LightHead] = ("#b9ab7a", 0.5, 0.3, 0),
+        [Material.Canvas] = ("#8c8468", 0.4, 0, 0), [Material.Wood] = ("#6f675c", 0.55, 0.3, 0), [Material.WoodPale] = ("#7d7568", 0.4, 0.2, 0),
+        [Material.Cargo] = ("#6e3f28", 0.5, 0.3, 0), [Material.Scrap] = ("#5a3523", 0.5, 0.15, 0.5), [Material.Roof] = ("#6b4b37", 0.45, 0.2, 0),
+        [Material.Frame] = ("#6b4b37", 0.45, 0.35, 0.3), [Material.Interior] = ("#4c443a", 0.35, 0, 0), [Material.Lining] = ("#7d6f55", 0.5, 0, 0), [Material.Plate] = ("#9c927a", 0.4, 0.2, 0),
+    };
+    /// <summary>How much of the dirt sticks to it.</summary>
+    private static readonly Dictionary<Material, double> Dust = new()
+    {
+        [Material.Chrome] = 0.35, [Material.Rim] = 0.55, [Material.Mechanical] = 0.5, [Material.Trim] = 0.4, [Material.Plastic] = 0.4, [Material.Rubber] = 0.6, [Material.Glass] = 0.45,
+        [Material.GlassDark] = 0.4, [Material.LightHead] = 0.3, [Material.LightTail] = 0.25, [Material.LightIndicator] = 0.25, [Material.Canvas] = 0.35, [Material.Fabric] = 0.35,
+        [Material.Wood] = 0.3, [Material.Cargo] = 0.35, [Material.Scrap] = 0.35, [Material.Roof] = 0.35, [Material.Frame] = 0.4, [Material.Plate] = 0.45, [Material.Underbody] = 0.3,
+    };
+
+    /// <summary>The same material after some years. Wear and dirt go from 0 to 1.</summary>
+    public MaterialLook After(Material material, double wear, double dirt)
+    {
+        var look = this;
+        if (wear != 0 && Age.TryGetValue(material, out var age))
+            look = look with { Colour = Blend(look.Colour, age.Colour, age.Share * wear), Rough = Math.Min(1, look.Rough + age.Rougher * wear), Metal = look.Metal * (1 - age.Duller * wear) };
+        if (dirt != 0 && Dust.TryGetValue(material, out double sticks))
+            look = look with { Colour = Blend(look.Colour, "#73624c", sticks * dirt), Rough = Math.Min(1, look.Rough + 0.5 * dirt), Metal = look.Metal * (1 - 0.6 * dirt) };
+        return look.Opacity < 1 ? look with { Opacity = Math.Min(0.93, look.Opacity + 0.08 * wear + 0.12 * dirt) } : look;
+    }
+
+    private static string Blend(string from, string to, double share)
+    {
+        static int Part(string colour, int i) => Convert.ToInt32(colour.Substring(1 + i * 2, 2), 16);
+        return "#" + string.Concat(Enumerable.Range(0, 3).Select(i => ((int)Maths.Round(Part(from, i) + (Part(to, i) - Part(from, i)) * share)).ToString("x2")));
+    }
 }

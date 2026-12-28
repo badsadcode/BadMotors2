@@ -3,12 +3,12 @@ namespace BadMotors.Rendering;
 internal static class Shaders
 {
     public const string Vertex = """
-        layout(location=0) in vec3 aPosition; layout(location=1) in vec3 aNormal;
+        layout(location=0) in vec3 aPosition; layout(location=1) in vec3 aNormal; layout(location=2) in vec2 aUv;
         uniform mat4 uViewProjection; uniform mat4 uModel;
-        out vec3 vWorld; out vec3 vNormal;
+        out vec3 vWorld; out vec3 vNormal; out vec2 vUv;
         void main() {
             vec4 world = uModel * vec4(aPosition, 1.0);
-            vWorld = world.xyz; vNormal = mat3(uModel) * aNormal;
+            vWorld = world.xyz; vNormal = mat3(uModel) * aNormal; vUv = aUv;
             gl_Position = uViewProjection * world;
         }
         """;
@@ -30,6 +30,7 @@ internal static class Shaders
     public const string Car = Common + """
 
         uniform int uMode; uniform vec3 uColour; uniform float uMetal; uniform float uRough; uniform float uOpacity; uniform float uCoat;
+        in vec2 vUv; uniform bool uPainted; uniform sampler2D uPaint; uniform sampler2D uFinish; // lacquer, roughness, metal
         // A studio: grey floor, bright ceiling, and two long lamps for shiny things to reflect.
         vec3 room(vec3 ray, float rough) {
             float soft = 0.02 + rough * 0.5;
@@ -47,7 +48,11 @@ internal static class Shaders
             vec3 n = normalize(vNormal), view = normalize(uEye - vWorld), h = normalize(view + uSun);
             bool clay = uMode == 2;
             vec3 base = clay ? vec3(0.45) : uColour;
-            float metal = clay ? 0.0 : uMetal, rough = clay ? 0.8 : uRough, coat = clay ? -1.0 : uCoat;
+            float metal = clay ? 0.0 : uMetal, rough = clay ? 0.8 : uRough, coat = clay ? -1.0 : uCoat, lacquer = 1.0;
+            if (uPainted && !clay) {
+                vec3 finish = texture(uFinish, vUv).rgb;
+                base = texture(uPaint, vUv).rgb; lacquer = finish.r; rough = finish.g; metal = finish.b;
+            }
             float nv = max(dot(n, view), 0.02), nl = max(dot(n, uSun), 0.0), edge = pow(1.0 - nv, 5.0);
             vec3 sun = vec3(1.55, 1.48, 1.36) * nl * shadow(vWorld, n), ray = reflect(-view, n);
             vec3 f0 = mix(vec3(0.04), base, metal), fresnel = f0 + (max(vec3(1.0 - rough), f0) - f0) * edge;
@@ -55,8 +60,8 @@ internal static class Shaders
             vec3 light = base * (1.0 - metal) * (ambient + sun);
             light += shine(n, h, nl, nv, rough) * f0 * sun + room(ray, rough) * fresnel * (1.0 - rough * 0.65);
             if (coat >= 0.0) {
-                float f = 0.04 + 0.96 * edge;
-                light = light * (1.0 - f) + shine(n, h, nl, nv, coat) * 0.04 * sun + room(ray, coat) * f;
+                float f = (0.04 + 0.96 * edge) * lacquer;
+                light = light * (1.0 - f) + shine(n, h, nl, nv, coat) * 0.04 * lacquer * sun + room(ray, coat) * f;
             }
             light = (light * (2.51 * light + 0.03)) / (light * (2.43 * light + 0.59) + 0.14);
             // Glass stays see-through, but not where it mirrors.

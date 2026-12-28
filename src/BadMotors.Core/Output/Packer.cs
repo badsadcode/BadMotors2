@@ -24,7 +24,11 @@ internal static class Packer
             min = new(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
             max = new(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
         }
-        return new(recipe, car.Design, parts, colours, min, max, MakeHull(car), openEdges);
+        // A lifted car was built with its wheels too low; here it's put on the ground.
+        double lift = car.Design.Lift;
+        if (lift != 0) foreach (var node in car.Nodes.Values) node.Pivot += Vec3.Up * lift;
+        (min, max) = (min + Vec3.Up * lift, max + Vec3.Up * lift);
+        return new(recipe, car.Design, parts, colours, min, max, MakeHull(car), car.Damage.Odd, openEdges);
     }
 
     /// <summary>A buffer that's still growing. Vertices that agree to a tenth of a millimetre are shared.</summary>
@@ -74,13 +78,13 @@ internal static class Packer
     private static Hull MakeHull(CarBuild car)
     {
         var (d, z) = (car.Design, car.Skin.Places);
-        double half = d.Width / 2, belt = Math.Max(d.CowlY, d.BeltRearY);
+        double half = Math.Max(d.Width, d.LoadW ?? 0) / 2, belt = Math.Max(d.CowlY, d.BeltRearY);
         static double[] Ring(double x, double y, double back, double front) => [-x, y, front, x, y, front, x, y, back, -x, y, back];
         double[] points =
         [
             .. Ring(half * 0.94, d.Clearance, z.Tail + 0.08, z.Nose - 0.08),
             .. Ring(half, belt * 0.8, z.Tail, z.Nose),
-            .. Ring(half - d.Tumblehome, d.Height, Math.Min(z.RoofRear, z.RoofFront - 0.3), z.RoofFront),
+            .. Ring(d.LoadW is not null ? half * 0.9 : d.Width / 2 - d.Tumblehome, d.Height, Math.Min(z.RoofRear, z.RoofFront - 0.3), z.RoofFront),
         ];
         var indices = new List<int>();
         for (int ring = 0; ring < 2; ring++)

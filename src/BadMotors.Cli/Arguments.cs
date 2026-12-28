@@ -39,18 +39,26 @@ internal sealed class Arguments
     /// <summary>The recipe from a file, if one was named, with the options on top.</summary>
     public CarRecipe Recipe()
     {
-        var recipe = Files.FirstOrDefault(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) is { } file ? CarRecipe.FromJson(File.ReadAllText(file)) : new CarRecipe();
+        var recipe = Files.FirstOrDefault(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) is { } file ? Read(file) : new CarRecipe();
         recipe = recipe with
         {
-            Type = Text("type") ?? recipe.Type, Era = Text("era") ?? recipe.Era, Paint = Text("paint") ?? recipe.Paint,
+            Type = Text("type") ?? recipe.Type, Era = Text("era") ?? recipe.Era, Purpose = Text("job") ?? recipe.Purpose, Paint = Text("paint") ?? recipe.Paint,
             Seed = (long?)Number("seed") ?? recipe.Seed, Lod = (int?)Number("lod") ?? recipe.Lod,
         };
+        recipe = recipe with { Text = Text("text") ?? recipe.Text, Number = Text("number") ?? recipe.Number, Ink = Text("ink") ?? recipe.Ink };
         _used.Add("set");
         foreach (var (_, value) in _options.Where(o => o.Name == "set"))
         {
             if (value.Split('=', 2) is not [var key, var text]) throw new FormatException("--set is written like length=4.8");
             recipe = recipe.With(key, double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) ? number : text);
         }
+        return recipe;
+    }
+
+    private static CarRecipe Read(string file)
+    {
+        var recipe = CarRecipe.FromJson(File.ReadAllText(file));
+        if (!PictureGallery.LoadBeside(file, recipe)) Console.Error.WriteLine($"The picture painted on this car isn't in the folder art beside {file}, so it's left off.");
         return recipe;
     }
 

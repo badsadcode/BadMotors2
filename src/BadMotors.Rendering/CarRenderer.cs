@@ -11,13 +11,14 @@ public sealed unsafe class CarRenderer : IDisposable
 
     /// <summary>Buffers of one mesh, for drawing it as triangles and as lines.</summary>
     private sealed record Gpu(uint Triangles, uint Lines, uint[] Buffers, int Count);
-    private readonly record struct Draw(Gpu Mesh, Surface Surface, Matrix4x4 Place);
+    private readonly record struct Draw(Gpu Mesh, Surface Surface, (uint Colour, uint Finish)? Paint, Matrix4x4 Place);
 
     private readonly GL _gl;
     private readonly bool _es;
     private readonly uint _car, _depth, _plane, _shadowMap, _shadowTarget;
     private readonly Dictionary<(uint, string), int> _uniforms = [];
     private readonly Dictionary<ModelMesh, Gpu> _meshes = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ModelTexture, (uint Colour, uint Finish)> _paints = new(ReferenceEqualityComparer.Instance);
     private readonly Gpu _ground;
     private Model? _model;
     private uint _msaa, _msaaColour, _msaaDepth;
@@ -49,15 +50,14 @@ public sealed unsafe class CarRenderer : IDisposable
         _gl.ReadBuffer(ReadBufferMode.None);
         CheckTarget();
 
-        _ground = Create([-60, 0, 60, 60, 0, 60, 60, 0, -60, -60, 0, -60], [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], [0, 1, 2, 0, 2, 3]);
+        _ground = Create([-60, 0, 60, 60, 0, 60, 60, 0, -60, -60, 0, -60], [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], [], [0, 1, 2, 0, 2, 3]);
     }
 
     /// <summary>What to draw from now on.</summary>
     public void Show(Model? model)
     {
         if (ReferenceEquals(model, _model)) return;
-        foreach (var mesh in _meshes.Values) Delete(mesh);
-        _meshes.Clear();
+        ReleaseModel();
         _model = model;
     }
 
@@ -69,7 +69,7 @@ public sealed unsafe class CarRenderer : IDisposable
             foreach (var part in model.Parts)
             {
                 var place = model.Place(part, v.Open);
-                foreach (var mesh in part.Meshes) draws.Add(new(Upload(mesh), mesh.Surface, place));
+                foreach (var mesh in part.Meshes) draws.Add(new(Upload(mesh), mesh.Surface, mesh.Texture is { } paint ? Upload(paint) : null, place));
             }
         var hull = v.Collision && _model?.Hull is { } h ? Upload(h) : null;
         var (min, max) = _model is null ? (-Vector3.One, Vector3.One) : (_model.Min, _model.Max);
@@ -119,6 +119,8 @@ public sealed unsafe class CarRenderer : IDisposable
             Set(program, "uEye", v.Eye);
             Set(program, "uTexel", reach * 2 / ShadowSize);
             Set(program, "uShadow", 0);
+            Set(program, "uPaint", 1);
+            Set(program, "uFinish", 2);
         }
     }
 
@@ -170,6 +172,12 @@ public sealed unsafe class CarRenderer : IDisposable
             Set(_car, "uRough", s.Rough);
             Set(_car, "uOpacity", s.Opacity);
             Set(_car, "uCoat", s.ClearCoat);
+            Set(_car, "uPainted", draw.Paint is null ? 0 : 1);
+            if (draw.Paint is { } paint)
+            {
+                Bind(TextureUnit.Texture1, paint.Colour);
+                Bind(TextureUnit.Texture2, paint.Finish);
+            }
             Elements(draw.Mesh.Triangles, PrimitiveType.Triangles, draw.Mesh.Count);
         }
     }
@@ -201,34 +209,68 @@ public sealed unsafe class CarRenderer : IDisposable
         _gl.Enable(EnableCap.CullFace);
         _gl.CullFace(TriangleFace.Back);
         _gl.FrontFace(FrontFaceDirection.Ccw);
-        _gl.BindSampler(0, 0);
+        for (uint unit = 0; unit < 3; unit++) _gl.BindSampler(unit, 0);
     }
 
-    private Gpu Upload(ModelMesh mesh) => _meshes.TryGetValue(mesh, out var known) ? known : _meshes[mesh] = Create(mesh.Positions, mesh.Normals, mesh.Indices);
+    private Gpu Upload(ModelMesh mesh) => _meshes.TryGetValue(mesh, out var known) ? known : _meshes[mesh] = Create(mesh.Positions, mesh.Normals, mesh.Uvs, mesh.Indices);
+
+    private void Bind(TextureUnit unit, uint texture)
+    {
+        _gl.ActiveTexture(unit);
+        _gl.BindTexture(TextureTarget.Texture2D, texture);
+    }
+
+    private (uint, uint) Upload(ModelTexture paint)
+    {
+        if (_paints.TryGetValue(paint, out var known)) return known;
+        return _paints[paint] = (Create(InternalFormat.Srgb8Alpha8, paint.Colour), Create(InternalFormat.Rgba8, paint.Finish));
+
+        uint Create(InternalFormat format, byte[] pixels)
+        {
+            uint texture = _gl.GenTexture();
+            Bind(TextureUnit.Texture1, texture);
+            _gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
+            _gl.PixelStore(PixelStoreParameter.UnpackRowLength, 0);
+            fixed (byte* p = pixels) _gl.TexImage2D(TextureTarget.Texture2D, 0, format, (uint)paint.Width, (uint)paint.Height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+            _gl.GenerateMipmap(TextureTarget.Texture2D);
+            foreach (var (name, value) in new[]
+            {
+                (TextureParameterName.TextureMinFilter, GLEnum.LinearMipmapLinear), (TextureParameterName.TextureMagFilter, GLEnum.Linear),
+                (TextureParameterName.TextureWrapS, GLEnum.ClampToEdge), (TextureParameterName.TextureWrapT, GLEnum.ClampToEdge),
+            }) _gl.TexParameter(TextureTarget.Texture2D, name, (int)value);
+            return texture;
+        }
+    }
 
     /// <param name="normals">May be empty for something that's only drawn as lines.</param>
-    private Gpu Create(float[] positions, float[] normals, int[] indices)
+    /// <param name="uvs">May be empty for something without a texture.</param>
+    private Gpu Create(float[] positions, float[] normals, float[] uvs, int[] indices)
     {
         var lines = new int[indices.Length * 2];
         for (int i = 0; i < indices.Length; i++) (lines[i * 2], lines[i * 2 + 1]) = (indices[i], indices[i % 3 == 2 ? i - 2 : i + 1]);
         uint p = Buffer(BufferTargetARB.ArrayBuffer, positions), n = Buffer(BufferTargetARB.ArrayBuffer, normals.Length > 0 ? normals : positions);
+        uint? t = uvs.Length > 0 ? Buffer(BufferTargetARB.ArrayBuffer, uvs) : null;
         uint a = Buffer(BufferTargetARB.ElementArrayBuffer, indices), b = Buffer(BufferTargetARB.ElementArrayBuffer, lines);
-        return new(Vao(p, n, a), Vao(p, n, b), [p, n, a, b], indices.Length);
+        return new(Vao(p, n, t, a), Vao(p, n, t, b), t is { } own ? [p, n, a, b, own] : [p, n, a, b], indices.Length);
     }
 
-    private uint Vao(uint positions, uint normals, uint indices)
+    private uint Vao(uint positions, uint normals, uint? uvs, uint indices)
     {
         uint vao = _gl.GenVertexArray();
         _gl.BindVertexArray(vao);
-        foreach (var (slot, buffer) in new[] { (0u, positions), (1u, normals) })
-        {
-            _gl.BindBuffer(BufferTargetARB.ArrayBuffer, buffer);
-            _gl.EnableVertexAttribArray(slot);
-            _gl.VertexAttribPointer(slot, 3, VertexAttribPointerType.Float, false, 12, (void*)0);
-        }
+        Attribute(0, positions, 3);
+        Attribute(1, normals, 3);
+        if (uvs is { } own) Attribute(2, own, 2);
         _gl.BindBuffer(BufferTargetARB.ElementArrayBuffer, indices);
         _gl.BindVertexArray(0);
         return vao;
+
+        void Attribute(uint slot, uint buffer, int size)
+        {
+            _gl.BindBuffer(BufferTargetARB.ArrayBuffer, buffer);
+            _gl.EnableVertexAttribArray(slot);
+            _gl.VertexAttribPointer(slot, size, VertexAttribPointerType.Float, false, (uint)size * 4, (void*)0);
+        }
     }
 
     private uint Buffer<T>(BufferTargetARB target, T[] data) where T : unmanaged
@@ -299,6 +341,18 @@ public sealed unsafe class CarRenderer : IDisposable
         foreach (uint buffer in mesh.Buffers) _gl.DeleteBuffer(buffer);
     }
 
+    private void ReleaseModel()
+    {
+        foreach (var mesh in _meshes.Values) Delete(mesh);
+        foreach (var (colour, finish) in _paints.Values)
+        {
+            _gl.DeleteTexture(colour);
+            _gl.DeleteTexture(finish);
+        }
+        _meshes.Clear();
+        _paints.Clear();
+    }
+
     private void ReleaseTarget()
     {
         if (_msaa == 0) return;
@@ -310,7 +364,8 @@ public sealed unsafe class CarRenderer : IDisposable
 
     public void Dispose()
     {
-        foreach (var mesh in _meshes.Values.Append(_ground)) Delete(mesh);
+        ReleaseModel();
+        Delete(_ground);
         ReleaseTarget();
         _gl.DeleteFramebuffer(_shadowTarget);
         _gl.DeleteTexture(_shadowMap);

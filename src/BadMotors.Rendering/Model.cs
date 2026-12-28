@@ -8,7 +8,11 @@ namespace BadMotors.Rendering;
 /// <param name="ClearCoat">Roughness of the lacquer on top, or below 0 for none.</param>
 public readonly record struct Surface(Vector3 Colour, float Metal, float Rough, float Opacity, float ClearCoat);
 
-public sealed record ModelMesh(Surface Surface, float[] Positions, float[] Normals, int[] Indices);
+/// <summary>The pictures of a painted surface, RGBA8 with the top row first: its colour, and lacquer (red), roughness (green) and metal (blue).</summary>
+public sealed record ModelTexture(int Width, int Height, byte[] Colour, byte[] Finish);
+
+/// <param name="Uvs">Places on the texture, or empty for something that has none.</param>
+public sealed record ModelMesh(Surface Surface, float[] Positions, float[] Normals, float[] Uvs, int[] Indices, ModelTexture? Texture = null);
 
 /// <param name="Pivot">Measured from the origin of the car.</param>
 public sealed record ModelPart(string Name, string? Parent, Vector3 Pivot, Vector3 HingeAxis, float HingeMax, IReadOnlyList<ModelMesh> Meshes);
@@ -38,8 +42,10 @@ public sealed class Model
                 }
     }
 
-    public static Model Of(Car car)
+    /// <param name="paint">From <see cref="CarPaint.Of"/>. Null shows the car in its plain colours.</param>
+    public static Model Of(Car car, CarPaint? paint)
     {
+        var textures = paint?.Textures.ToDictionary(t => t.Key, t => new ModelTexture(t.Value.Width, t.Value.Height, WithAlpha(t.Value.Rgb), WithAlpha(t.Value.Surface))) ?? [];
         Surface Look(Material material)
         {
             var look = car.LookOf(material);
@@ -48,12 +54,22 @@ public sealed class Model
         }
         return new(
             [.. car.Parts.Select(p => new ModelPart(p.Node.Name, p.Node.Parent, Float(p.Node.Pivot), Float(p.Node.Hinge?.Axis ?? Vec3.Zero), (float)(p.Node.Hinge?.Max ?? 0),
-                [.. p.Primitives.Select(q => new ModelMesh(Look(q.Material), q.Positions, q.Normals, [.. q.Indices.Select(i => (int)i)]))]))],
-            new(default, car.Hull.Positions, [], [.. car.Hull.Indices.Select(i => (int)i)]));
+                [.. p.Primitives.Select(q => new ModelMesh(Look(q.Material), q.Positions, q.Normals, q.Uvs, [.. q.Indices.Select(i => (int)i)], textures.GetValueOrDefault(q.Material)))]))],
+            new(default, car.Hull.Positions, [], [], [.. car.Hull.Indices.Select(i => (int)i)]));
+    }
+
+    private static byte[] WithAlpha(byte[] rgb)
+    {
+        var rgba = new byte[rgb.Length / 3 * 4];
+        for (int i = 0, j = 0; i < rgba.Length; i += 4, j += 3) (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]) = (rgb[j], rgb[j + 1], rgb[j + 2], 255);
+        return rgba;
     }
 
     public static Model Of(GlbFile file)
     {
+        var textures = new Dictionary<string, ModelTexture>();
+        foreach (string name in file.Materials.Keys)
+            if (file.TexturesOf(name) is { } t) textures[name] = new(t.Colour.Width, t.Colour.Height, t.Colour.Pixels, t.Surface.Pixels);
         Surface Look(string material)
         {
             if (!file.Materials.TryGetValue(material, out var m)) return new(Vector3.One, 0, 1, 1, -1);
@@ -67,8 +83,8 @@ public sealed class Model
         var hull = file.Nodes.FirstOrDefault(n => n.Name.EndsWith(collision))?.Primitives[0];
         return new(
             [.. file.Nodes.Where(n => !n.Name.EndsWith(collision)).Select(n => new ModelPart(n.Name, n.Parent, Float(n.Position), Axis(n.Extras?["noor"]), (float?)n.Extras?["noor"]?["max"] ?? 0,
-                [.. n.Primitives.Select(q => new ModelMesh(Look(q.Material), q.Positions, q.Normals, q.Indices))]))],
-            hull is null ? null : new(default, hull.Positions, [], hull.Indices));
+                [.. n.Primitives.Select(q => new ModelMesh(Look(q.Material), q.Positions, q.Normals, q.Uvs, q.Indices, textures.GetValueOrDefault(q.Material)))]))],
+            hull is null ? null : new(default, hull.Positions, [], [], hull.Indices));
     }
 
     private static Vector3 Float(Vec3 v) => new((float)v.X, (float)v.Y, (float)v.Z);

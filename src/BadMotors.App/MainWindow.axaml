@@ -22,9 +22,23 @@
     <Border Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
       <ScrollViewer>
         <StackPanel Margin="12,0,18,14">
-          <TextBlock Classes="group" Text="Start from" />
-          <UniformGrid x:Name="Starts" Columns="3" Margin="-2,0" />
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,12,0,10">
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,12,0,8">
+            <ComboBox x:Name="GroupList" HorizontalAlignment="Stretch" AutomationProperties.Name="Kind of vehicle" />
+            <TextBox x:Name="SearchBox" Grid.Column="1" PlaceholderText="Search all vehicles" VerticalContentAlignment="Center" AutomationProperties.Name="Search all vehicles" />
+          </Grid>
+          <ScrollViewer x:Name="Shelf" Height="256">
+            <StackPanel Margin="0,0,12,0">
+              <UniformGrid x:Name="Starts" Columns="3" Margin="-2,0" />
+              <TextBlock x:Name="NothingFound" Classes="muted" Text="No vehicle is called that." IsVisible="False" />
+            </StackPanel>
+          </ScrollViewer>
+          <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8" Margin="0,12,0,0">
+            <TextBlock Text="Era" VerticalAlignment="Center" />
+            <ComboBox x:Name="EraList" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Era" ToolTip.Tip="The usual look of that time. Your own settings are dropped, except those with a lock" />
+            <TextBlock Grid.Column="2" Text="Job" VerticalAlignment="Center" />
+            <ComboBox x:Name="JobList" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Job" />
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,8,0,10">
             <TextBlock Text="Seed" VerticalAlignment="Center" Margin="0,0,10,0" />
             <NumericUpDown x:Name="SeedBox" Grid.Column="1" Minimum="0" Maximum="4294967295" FormatString="0" ShowButtonSpinner="False" MinWidth="0" VerticalContentAlignment="Center"
                            AutomationProperties.Name="Seed" ToolTip.Tip="0 is the pure design, any other number varies it a little" />
@@ -69,7 +83,7 @@
           <Grid x:Name="Facts" ColumnDefinitions="90,*" />
           <TextBlock Classes="group" Text="Not here yet" />
           <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="So far this version builds sedans from the 1940s, and from the 1960s to today. The other cars and trucks come next, together with the 1920s, 30s and 50s. Use the old BadMotors for those." />
+                     Text="All cars and trucks are here. Next come seats, cargo spaces and moving parts, then trailers and big rigs, buses, machines, aircraft and boats. Use the old BadMotors for those." />
         </StackPanel>
       </ScrollViewer>
     </Border>

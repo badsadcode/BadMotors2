@@ -14,6 +14,17 @@ public sealed class EditorSession
     /// <summary>The design that belongs to the recipe. The sliders show its numbers.</summary>
     public CarDesign Design { get; private set; } = Designer.Design(new());
     public Car? Car { get; private set; }
+    /// <summary>The paint of the car, or null if it only needs its colours.</summary>
+    public CarPaint? Paint { get; private set; }
+    /// <summary>The six colours this car could have left the factory in.</summary>
+    public string[] Paints
+    {
+        get
+        {
+            var era = CarEra.Get(Recipe.Era);
+            return CarType.Get(Recipe.Type).In(era).Paints ?? era.Paints;
+        }
+    }
     /// <summary>Settings that Shuffle and Surprise leave alone.</summary>
     public HashSet<string> Locked { get; } = [];
     public bool CanUndo => _undo.Count > 0;
@@ -44,8 +55,13 @@ public sealed class EditorSession
 
     public void Open(CarRecipe recipe) => Edit("", _ => recipe with { Lod = Recipe.Lod });
 
-    /// <summary>A plain car of an era. Only what's locked stays as it is.</summary>
-    public void StartFrom(string type, string era) => Edit("", r => KeepLocked(new CarRecipe { Type = type, Era = era, Seed = 0, Lod = r.Lod }));
+    /// <summary>Another type, as it was in its best days. Job and seed stay, and so does what's locked.</summary>
+    public void StartFrom(CarType type) => Edit("", r => KeepLocked(r with { Type = type.Id, Era = type.Home ?? r.Era, Set = null, Paint = null, Art = null }));
+
+    /// <summary>The same type from another era. That's another car, so only what's locked stays.</summary>
+    public void ChangeEra(string era) => Edit("", r => KeepLocked(r with { Era = era, Set = null, Paint = null, Art = null }));
+
+    public void ChangeJob(string job) => Edit("", r => r with { Purpose = job == "civilian" ? null : job });
 
     /// <summary>Another seed; what was set by hand stays.</summary>
     public void Shuffle() => Edit("", r => KeepLocked(r with { Seed = NewSeed() }));
@@ -54,26 +70,31 @@ public sealed class EditorSession
     public void Surprise() => Edit("", r =>
     {
         var random = Random.Shared;
-        var next = new CarRecipe { Type = r.Type, Era = r.Era, Seed = NewSeed(), Lod = r.Lod };
+        var next = r with { Seed = NewSeed(), Set = null, Paint = null };
         var usual = Designer.Design(next);
         foreach (var slider in CarControl.All.Where(c => !c.Fixed))
         {
+            if (usual.Number(slider.Key) is not { } value) continue;
             // Most changes are small: the sum of two dice, over a reach that suits the slider.
-            double value = usual.Number(slider.Key)!.Value, reach = Math.Min((slider.Max - slider.Min) * 0.2, Math.Max(Math.Abs(value) * 0.1, slider.Step * 2));
+            double reach = Math.Min((slider.Max - slider.Min) * 0.2, Math.Max(Math.Abs(value) * 0.1, slider.Step * 2));
             value += reach * (random.NextDouble() + random.NextDouble() - 1);
-            next = next.With(slider.Key, Snap(slider, value));
+            next = next.With(slider.Key, Snap(slider, value, r.Type));
         }
-        foreach (var option in CarOption.All)
+        foreach (var option in CarOption.All.Where(o => usual.Applies(o.Key) && (o.Group != "Wasteland" || r.Purpose == "wasteland")))
             if (random.NextDouble() < 0.25) next = next.With(option.Key, option.Answers[random.Next(option.Answers.Length)].Id);
         return KeepLocked(next);
     });
 
     /// <summary>The nearest value that the slider can stand on.</summary>
-    public static double Snap(CarControl slider, double value) => Math.Clamp(Math.Round(Math.Round(value / slider.Step) * slider.Step, 4), slider.Min, slider.Max);
+    public static double Snap(CarControl slider, double value, string type)
+    {
+        var (min, max) = slider.RangeOn(CarType.Get(type));
+        return Math.Clamp(Math.Round(Math.Round(value / slider.Step) * slider.Step, 4), min, max);
+    }
 
     private CarRecipe KeepLocked(CarRecipe next)
     {
-        foreach (string key in Locked) next = next.With(key, CarOption.ByKey.ContainsKey(key) ? Design.Choice(key) : Design.Number(key));
+        foreach (string key in Locked.Where(Design.Applies)) next = next.With(key, CarOption.ByKey.ContainsKey(key) ? Design.Choice(key) : Design.Number(key));
         return next;
     }
 
@@ -110,8 +131,16 @@ public sealed class EditorSession
             var recipe = Recipe;
             try
             {
-                Car = await Task.Run(() => CarBuilder.Build(recipe));
+                (Car, Paint) = await Task.Run(() =>
+                {
+                    var car = CarBuilder.Build(recipe);
+                    return (car, CarPaint.Of(car, 0.5)); // rust takes time, so at first it's a rough sketch
+                });
                 CarChanged?.Invoke();
+                if (_dirty || Paint is null) continue;
+                var finished = Car;
+                Paint = await Task.Run(() => CarPaint.Of(finished));
+                if (!_dirty) CarChanged?.Invoke();
             }
             catch (Exception e) { Failed?.Invoke("This car can't be built: " + e.Message); }
         }

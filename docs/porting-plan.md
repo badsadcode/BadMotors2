@@ -30,17 +30,30 @@ Stage 4 could come before 3 if a game needs seats first; nothing in 3 depends on
 
 ## Where it stands
 
-Stage one is finished. 419 sedans (seven eras, all three levels of detail, every option, every slider at both ends, and 60 random mixtures) are the same as in the old version: the same nodes, materials, triangles, hinges and extras, with every point within a hundredth of a millimetre.
+Stages one, two and three are finished: every type that stands on its own wheels without a trailer, 103 in all, new or old, with markings and paintings. "The same" means the same nodes, materials, triangles, hinges and extras, with every point within a hundredth of a millimetre and every texel of the paint identical.
 
-In 22 of them a few triangles of the bulkhead, inside the cabin lining, are the mirror image of the old ones. The hole there is filled by cutting off the shortest triangle again and again; left and right are equally short, and the last binary digit decides. `GlbCheck` accepts this only in the lining, and only when the triangles are exact mirror images.
+- Every type in the era it was born in, in two levels of detail.
+- For the everyday types and about 40 characters, some 330 cars each: every era in all levels of detail, every job, every option, every slider at both ends (condition and dirt too), every kind of marking, and 40 random mixtures.
+- `badmotors compare-sheets` does the same for painting templates and for pictures painted on them.
+- `badmotors compare-designs` and `compare-skins` check the numbers and the bare bodies by themselves.
 
-## What stage one leaves out
+### Ties
 
-- **The 1920s, 1930s and 1950s.** There the old version doesn't build an ordinary sedan at all: it borrows the body of a character (Box Sedan, Streamliner, Jukebox), made of free-standing fenders, pods and fins. Those come with stage 2.
-- Options drawn by files of later stages: lamps on pods, hooded or shaped lamps, shaped grilles, wire and wooden wheels, open roofs, roof racks, towing, wasteland parts, lift.
-- Jobs other than civilian; condition, dirt and markings; the nodes for seats and cargo.
+Now and then two answers are equally good, and the last binary digit of a calculation decides. It may fall differently in the two versions, and `GlbCheck` accepts that, only in these places:
 
-The body skin is the exception: it's ported whole, for all cars, because its formulas are so entangled that taking out half of them would mean doing the work twice. `badmotors compare-skins` checks it against the skins of all 109 cars of the old version, in all ten eras.
+- the lining of the cabin: a hole is filled by cutting off the shortest triangle again and again, and left and right are equally short. The rest of that hole may then be divided differently too, but it stays the same flat wall;
+- flat strips on tail fins, whose section can be turned either way;
+- the edges of off-road tyres, which are exactly as sharp as the limit for smooth shading.
+
+### One mistake that isn't repeated
+
+The old version sometimes stores one point of the body under two numbers. When a flat tyre lowers the car, such a point goes down twice, so on some wrecks the back wall of the cab has a corner that's up to 4.5 cm too low. Here every point goes down once. `tools/dump-old.mjs` corrects that while it runs, so that the comparison is about everything else.
+
+### Left for later
+
+- **Markings for trains, aircraft and boats** come with those vehicles (stages 5 and 7).
+- **Seats, beds and cargo spaces as nodes, controls, and the animations of joints** (stage 4). The joints themselves, such as a ladder or a press, are exported with their limits. Their `Cycle` is already in the code but isn't written yet. The old code marks beds and benches in campers, the operator of the fire ladder, and the room inside boxes, tanks and containers: look for `place(` and `space(` in `campers`, `bodies`, `extras`, `loads` and `parts`.
+- **The Big rigs** (stage 5): types with `load: fifth`, with sleepers, chrome dress and trailers. `CarType.IsReady` keeps them out.
 
 ## Where things are
 
@@ -49,7 +62,13 @@ The body skin is the exception: it's ported whole, for all cars, because its for
 | `core/mesh.js` | `Mesh.cs` (faces, shading), `Mesh.Cutting.cs` (inset, cut, lining), `Mesh.Solids.cs` (box, sweep, lathe, tube) |
 | `core/body.js` | `Body/` |
 | `core/presets.js` | `Design/` |
-| `core/car.js`, `extras.js`, `hood.js` | `Car/`, one class per part of the car |
+| `core/car.js`, `hood.js`, `suv.js`, `open.js`, `faces.js`, `wasteland.js` and others | `Car/`, one class per part of the car |
+| `core/extras.js`, `loads.js`, `parts.js` | `Trucks.cs`, `TruckGear.cs`, `PlainBodies.cs`, `WorkBodies.cs`, `Cargo.cs`, `Container.cs` |
+| `core/bodies.js`, `recovery.js` | `RefuseBody.cs`, `FireLadder.cs`, `RocketRack.cs`, `SlideBed.cs` |
+| `core/shell.js`, `campers.js` | `BayBody.cs`, `Campers.cs`, `Motorhome.cs` |
+| `core/wear.js` | `Car/Wear.cs` (lost parts, flat tyres); the ageing of materials is in `Output/Material.cs` |
+| `core/skin.js`, `livery.js`, `lettering.js` | `Paint/`: `PaintMap` (which texel is where on the car), `FreeMetal` (room for signs), `Livery`, `Lettering`, `Weather`, `CarPaint` |
+| `core/art.js`, `png.js` | `Paint/`: `PaintingSheet`, `OwnPicture`, `PictureGallery`; `Output/Png.cs` |
 | `core/pack.js`, `materials.js`, `glb.js` | `Output/` |
 | the comparison | `Checking/` |
 
@@ -58,9 +77,9 @@ All geometry is calculated in `double`, as JavaScript does, and rounded to `floa
 ## How to check a new part
 
 1. Add its options or types to `CarOption`, `CarType` or `CarEra`, and cases to `Checking/CaseList.cs`.
-2. `badmotors cases many --out H:/.../many.json`
-3. `node tools/dump-old.mjs cars --cases H:/.../many.json --out H:/.../many`
-4. `badmotors compare many --old H:/.../many`
+2. `badmotors cases TYPE --out H:/.../TYPE.json` (or `types` for one of each, or `few`)
+3. `node tools/dump-old.mjs cars --cases H:/.../TYPE.json --out H:/.../TYPE`
+4. `badmotors compare TYPE --old H:/.../TYPE`
 
 The tests do the same with a small set that's stored in `tests/BadMotors.Core.Tests/Old`.
 

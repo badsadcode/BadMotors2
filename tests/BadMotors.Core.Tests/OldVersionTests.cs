@@ -27,6 +27,13 @@ public class OldVersionTests
     public void Check_notices_another_paint() => AssertDifferent(r => r with { Paint = "#8f1d20" }, "material Paint");
 
     [Fact]
+    public void Check_notices_a_little_more_dirt()
+    {
+        var car = CarBuilder.Build(CaseList.Few().First(c => c.Name == "rally").Recipe.With("dirt", 71.0));
+        Assert.Contains(GlbCheck.Compare(Old("rally"), new(GlbWriter.Write(car, "rally"))).Problems, p => p.Contains("Paint colour") && p.Contains("texels differ"));
+    }
+
+    [Fact]
     public void Check_notices_a_missing_part() => AssertDifferent(r => r.With("mirror", "none"), "Mirror_L");
 
     [Fact]

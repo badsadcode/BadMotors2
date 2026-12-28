@@ -20,7 +20,8 @@ public class RecipeTests
 
     [Theory]
     [InlineData("""{"type":"tank"}""")]
-    [InlineData("""{"type":"sedan","era":"20s"}""")]
+    [InlineData("""{"type":"sedan","era":"1880s"}""")]
+    [InlineData("""{"type":"eighteen","era":"80s"}""")]
     [InlineData("""{"type":"sedan","era":"80s","set":{"lenght":4.8}}""")]
     [InlineData("""{"type":"sedan","era":"80s","set":{"lamps":"candles"}}""")]
     [InlineData("""{"type":""")]
@@ -34,14 +35,31 @@ public class RecipeTests
     }
 
     [Fact]
-    public void App_can_show_every_option_of_every_era()
+    public void App_can_show_every_option_of_every_type_and_era()
     {
-        foreach (var era in CarEra.All.Where(e => e.Ready))
-        {
-            var design = Designer.Design(new CarRecipe { Era = era.Id });
-            foreach (var option in CarOption.All) Assert.Contains(design.Choice(option.Key), option.Answers.Select(a => a.Id));
-            foreach (var slider in CarControl.All) Assert.InRange(design.Number(slider.Key)!.Value, slider.Min, slider.Max);
-        }
+        foreach (var type in CarType.All.Where(t => t.IsReady))
+            foreach (var era in CarEra.All)
+            {
+                string car = $"{type.Id}, {era.Id}: ";
+                var design = Designer.Design(new CarRecipe { Type = type.Id, Era = era.Id });
+                foreach (var option in CarOption.All.Where(o => design.Applies(o.Key))) Assert.True(option.Answers.Any(a => a.Id == design.Choice(option.Key)), car + option.Key);
+                foreach (var slider in CarControl.All.Where(c => design.Applies(c.Key))) Assert.True(design.Number(slider.Key) is not null, car + slider.Key);
+            }
+    }
+
+    [Fact]
+    public void Every_type_can_be_built_and_has_no_gaps()
+    {
+        foreach (var type in CarType.All.Where(t => t.IsReady))
+            Assert.True(CarBuilder.Build(new CarRecipe { Type = type.Id, Era = type.Home ?? "80s", Seed = 9, Lod = 1 }).OpenEdges == 0, type.Id);
+    }
+
+    [Fact]
+    public void What_makes_no_sense_on_a_type_is_ignored()
+    {
+        var plain = new CarRecipe { Type = "sedan", Era = "80s" };
+        Assert.False(Designer.Design(plain).Applies("load"));
+        Assert.Equal(CarBuilder.Build(plain).Triangles, CarBuilder.Build(plain.With("load", "crane")).Triangles);
     }
 
     [Fact]

@@ -18,10 +18,12 @@ public sealed class GlbWriter
 
     private readonly Car _car;
     private readonly MemoryStream _data = new();
+    private readonly CarPaint? _paint;
+    private readonly JsonArray _textures = [], _images = [];
     private readonly JsonArray _views = [], _accessors = [], _materials = [], _meshes = [], _nodes = [];
     private readonly Dictionary<Material, int> _materialIndex = [];
 
-    private GlbWriter(Car car) => _car = car;
+    private GlbWriter(Car car) => (_car, _paint) = (car, CarPaint.Of(car));
 
     /// <param name="name">Name of the root node. Usually the name of the file.</param>
     public static byte[] Write(Car car, string name) => new GlbWriter(car).Write(name);
@@ -48,6 +50,12 @@ public sealed class GlbWriter
             ["nodes"] = _nodes, ["meshes"] = _meshes, ["materials"] = _materials, ["accessors"] = _accessors, ["bufferViews"] = _views,
             ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = _data.Length }),
         };
+        if (_images.Count > 0)
+        {
+            const int linear = 9729, smoothFromAfar = 9987, noRepeat = 33071;
+            (json["textures"], json["images"]) = (_textures, _images);
+            json["samplers"] = new JsonArray(new JsonObject { ["magFilter"] = linear, ["minFilter"] = smoothFromAfar, ["wrapS"] = noRepeat, ["wrapT"] = noRepeat });
+        }
         return Assemble(JsonSerializer.SerializeToUtf8Bytes(json, Plain), _data.ToArray());
     }
 
@@ -110,6 +118,31 @@ public sealed class GlbWriter
             x["axis"] = Triple(hinge.Axis);
             x["max"] = hinge.Max;
         }
+        if (n.Slide is { } slide)
+        {
+            x["marker"] = "door";
+            x["opens"] = "slide";
+            x["axis"] = Triple(slide.Axis);
+            x["max"] = slide.Max;
+        }
+        if (n.Spin is { } spin)
+        {
+            x["marker"] = "spin";
+            x["axis"] = Triple(spin);
+        }
+        if (n.Joint is { } joint)
+        {
+            x["marker"] = "joint";
+            if (joint.Slides) x["slide"] = true;
+            x["axis"] = Triple(joint.Axis);
+            x["min"] = joint.Min;
+            x["max"] = joint.Max;
+        }
+        if (n.Aim is not null)
+        {
+            x["marker"] = "aim";
+            x["at"] = n.Aim;
+        }
         if (n.Wheel is { } wheel)
         {
             x["marker"] = "vehicle.wheel";
@@ -119,6 +152,7 @@ public sealed class GlbWriter
             x["side"] = wheel.Side > 0 ? "left" : "right";
             x["axle"] = wheel.Axle;
             x["steer"] = wheel.Steer;
+            if (n.IsFlat) x["flat"] = true;
         }
         if (n.Light is not null)
         {
@@ -144,16 +178,20 @@ public sealed class GlbWriter
     private JsonObject VehicleData()
     {
         var d = _car.Design;
-        double heavy = _car.FrontWheelDrive ? 0.42 : 0.47; // share of the wheelbase between the front axle and the centre of mass
-        return new()
+        string drive = _car.Drive;
+        string[] joints = [.. _car.Parts.Where(p => p.Node.Joint is not null).Select(p => p.Node.Name)]; // what moves on its own, in the order it hangs together
+        double heavy = d.RearEngine ? 0.58 : drive == "front" ? 0.42 : 0.47; // share of the wheelbase between the front axle and the centre of mass
+        var data = new JsonObject
         {
             ["v"] = 1, ["class"] = d.Type, ["era"] = d.Era, ["purpose"] = d.Purpose, ["mass"] = _car.Mass,
-            ["center_of_mass"] = new JsonArray(0, Maths.Fixed(d.Clearance + d.Height * 0.2, 3), Maths.Fixed(d.Length / 2 - d.FrontOverhang - d.Wheelbase * heavy, 3)),
-            ["drive"] = _car.FrontWheelDrive ? "front" : "rear",
+            ["center_of_mass"] = new JsonArray(0, Maths.Fixed(d.Clearance + d.Lift * 0.8 + d.Height * 0.2, 3), Maths.Fixed(d.Length / 2 - d.FrontOverhang - d.Wheelbase * heavy, 3)),
+            ["drive"] = drive,
             ["wheelbase"] = Maths.Fixed(d.Wheelbase, 3),
-            ["size"] = new JsonArray(Maths.Fixed(d.Width, 3), Maths.Fixed(d.Height, 3), Maths.Fixed(d.Length, 3)),
+            ["size"] = new JsonArray(Maths.Fixed(_car.FullWidth, 3), Maths.Fixed(d.Height + d.Lift, 3), Maths.Fixed(d.Length, 3)),
             ["note"] = "mass and centre of mass are estimates from size; tune per game",
         };
+        if (joints.Length > 0) data["joints"] = new JsonArray([.. joints.Select(j => JsonValue.Create(j))]);
+        return data;
     }
 
     // ---------------------------------------------------------------- materials
@@ -175,8 +213,27 @@ public sealed class GlbWriter
             json["extras"] = new JsonObject { ["noor"] = new JsonObject { ["emissive_on"] = new JsonArray(gr, gg, gb) } };
         }
         if (look.ClearCoat is { } coat) json["extensions"] = new JsonObject { ["KHR_materials_clearcoat"] = new JsonObject { ["clearcoatFactor"] = 1, ["clearcoatRoughnessFactor"] = coat } };
+        if (_paint?.Textures.GetValueOrDefault(material) is { } texture) AddTextures(json, material.ToString(), texture, look);
         _materials.Add(json);
         return _materialIndex[material] = _materials.Count - 1;
+    }
+
+    /// <summary>One picture for the colour, and one for lacquer (red), roughness (green) and metal (blue). The plain numbers then only multiply them.</summary>
+    private void AddTextures(JsonObject material, string name, PaintTexture texture, MaterialLook look)
+    {
+        int Add(byte[] pixels, string label)
+        {
+            _images.Add(new JsonObject { ["name"] = $"{name}_{label}", ["mimeType"] = "image/png", ["bufferView"] = AddView(Png.Write(texture.Width, texture.Height, pixels, 3)) });
+            _textures.Add(new JsonObject { ["source"] = _images.Count - 1, ["sampler"] = 0 });
+            return _textures.Count - 1;
+        }
+        int surface = Add(texture.Surface, "coat_rough_metal"), colour = Add(texture.Rgb, "colour");
+        var pbr = material["pbrMetallicRoughness"]!;
+        pbr["baseColorFactor"] = new JsonArray(1, 1, 1, look.Opacity);
+        (pbr["metallicFactor"], pbr["roughnessFactor"]) = (1, 1);
+        pbr["baseColorTexture"] = new JsonObject { ["index"] = colour };
+        pbr["metallicRoughnessTexture"] = new JsonObject { ["index"] = surface };
+        if (look.ClearCoat is not null) material["extensions"]!["KHR_materials_clearcoat"]!["clearcoatTexture"] = new JsonObject { ["index"] = surface };
     }
 
     /// <summary>#rrggbb as light intensities from 0 to 1.</summary>
@@ -219,9 +276,12 @@ public sealed class GlbWriter
         return _accessors.Count - 1;
     }
 
-    private int AddView(ReadOnlySpan<byte> bytes, int target)
+    /// <param name="target">What the graphics card uses it for, or nothing for a picture.</param>
+    private int AddView(ReadOnlySpan<byte> bytes, int? target = null)
     {
-        _views.Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = _data.Length, ["byteLength"] = bytes.Length, ["target"] = target });
+        var view = new JsonObject { ["buffer"] = 0, ["byteOffset"] = _data.Length, ["byteLength"] = bytes.Length };
+        if (target is not null) view["target"] = target;
+        _views.Add(view);
         _data.Write(bytes);
         while (_data.Length % 4 != 0) _data.WriteByte(0);
         return _views.Count - 1;

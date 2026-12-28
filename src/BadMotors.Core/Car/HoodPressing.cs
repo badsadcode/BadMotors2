@@ -112,7 +112,7 @@ internal sealed class HoodPressing
                 break;
             case "hinged":
                 Sheet(Rise(0.01, 0.985, 0.03), (_, _) => Both((0, 0.013), (0.02, Sunk)), smooth: 50, part: _car.HoodInHalves ? "Body" : "Hood");
-                FlankLouvres();
+                if (_car.Design.Fender is null) FlankLouvres(); // cars from before the war have their own
                 break;
             case "vents":
                 Vents();
@@ -149,29 +149,16 @@ internal sealed class HoodPressing
                 foreach (double row in fine ? new[] { 4.22, 4.48, 4.74 } : [4.35, 4.65])
                 {
                     double z = back + 0.2 + width * 0.5 + group * (width + 0.05);
-                    var q = skin.BandAt(ColumnAt(x.NoseEnd, x.Screen, row, z), row, side);
+                    var q = skin.BandAt(_car.ColumnAt(x.NoseEnd, x.Screen, row, z), row, side);
                     Vec3 ahead = Vec3.Cross(Vec3.Up, q.Normal).Unit(), up = Vec3.Cross(q.Normal, ahead).Unit();
                     void Put(double outwards, double higher, double w, double h, double depth, Material material, double taper)
                     {
                         var box = _car.Mesh.Box(q.Point + q.Normal * outwards + up * higher, w, h, depth, material, 0, taper, new(ahead, up, q.Normal));
-                        var hidden = box.Where(f => Vec3.Dot(_car.Mesh.FlatNormal(f), q.Normal) < -0.7).ToHashSet(); // what lies against the flank is never seen
-                        _car.Mesh.Faces.RemoveAll(hidden.Contains);
-                        CarBuild.Claim(box.Where(f => !hidden.Contains(f)), "Body");
+                        CarBuild.Claim(_car.WithoutBacks(box, q.Normal), "Body"); // what lies against the flank is never seen
                     }
                     if (fine) Put(0.003, -0.013, width * 0.94, 0.012, 0.012, Material.Trim, 1);
                     Put(0.006, 0.004, width, 0.03, 0.026, Material.Paint, 0.86);
                 }
-    }
-
-    /// <summary>The column that passes a place along the car at a given row. Columns lean, so every row has its own answer.</summary>
-    private double ColumnAt(double from, double to, double row, double z)
-    {
-        for (int i = 0; i < 20; i++)
-        {
-            double middle = (from + to) / 2;
-            if (_car.Skin.BandAt(middle, row).Point.Z > z) from = middle; else to = middle;
-        }
-        return (from + to) / 2;
     }
 
     /// <summary>The grille at the foot of the windscreen.</summary>

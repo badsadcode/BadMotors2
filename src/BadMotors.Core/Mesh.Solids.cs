@@ -1,7 +1,7 @@
 namespace BadMotors.Core;
 
-/// <summary>One station of a sweep: a point on the path and the direction that counts as "out" there.</summary>
-public readonly record struct Station(Vec3 Point, Vec3 Out);
+/// <summary>One station of a sweep: a point on the path, the direction that counts as "out" there, and the size of the profile.</summary>
+public readonly record struct Station(Vec3 Point, Vec3 Out, double Scale = 1);
 
 /// <summary>Separate solids for everything that's bolted on.</summary>
 public sealed partial class Mesh
@@ -59,7 +59,7 @@ public sealed partial class Mesh
     public List<Face> Sweep(IReadOnlyList<Station> path, IReadOnlyList<(double Out, double Up)> profile, Material material, double smoothDegrees = 35, bool caps = true)
     {
         int n = profile.Count;
-        var rings = path.Select(s => profile.Select(q => Loose(s.Point + (s.Out * q.Out + new Vec3(0, q.Up, 0)))).ToArray()).ToArray();
+        var rings = path.Select(s => profile.Select(q => Loose(s.Point + (s.Out * (q.Out * s.Scale) + new Vec3(0, q.Up * s.Scale, 0)))).ToArray()).ToArray();
         var made = new List<Face>();
         void Put(int[] corners) { if (Add(corners, material, FaceTag.Plain) is { } f) made.Add(f); }
         for (int i = 0; i + 1 < rings.Length; i++)
