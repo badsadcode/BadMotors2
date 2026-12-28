@@ -1,0 +1,319 @@
+using System.Numerics;
+using Silk.NET.OpenGL;
+
+namespace BadMotors.Rendering;
+
+/// <summary>Draws a model with the look of plain glTF materials, a shadow map and 4x MSAA. Works on GL 3.3 and GLES 3.0.</summary>
+public sealed unsafe class CarRenderer : IDisposable
+{
+    private const int ShadowSize = 2048;
+    private static readonly Vector3 Sun = Vector3.Normalize(new Vector3(0.45f, 0.85f, 0.5f));
+
+    /// <summary>Buffers of one mesh, for drawing it as triangles and as lines.</summary>
+    private sealed record Gpu(uint Triangles, uint Lines, uint[] Buffers, int Count);
+    private readonly record struct Draw(Gpu Mesh, Surface Surface, Matrix4x4 Place);
+
+    private readonly GL _gl;
+    private readonly bool _es;
+    private readonly uint _car, _depth, _plane, _shadowMap, _shadowTarget;
+    private readonly Dictionary<(uint, string), int> _uniforms = [];
+    private readonly Dictionary<ModelMesh, Gpu> _meshes = new(ReferenceEqualityComparer.Instance);
+    private readonly Gpu _ground;
+    private Model? _model;
+    private uint _msaa, _msaaColour, _msaaDepth;
+    private (int, int) _size;
+
+    public CarRenderer(Func<string, nint> getProcAddress, bool es)
+    {
+        _gl = GL.GetApi(getProcAddress);
+        _es = es;
+        _car = Program(Shaders.Vertex, Shaders.Car);
+        _depth = Program(Shaders.Vertex, Shaders.Depth);
+        _plane = Program(Shaders.Vertex, Shaders.Ground);
+
+        _shadowMap = _gl.GenTexture();
+        _gl.BindTexture(TextureTarget.Texture2D, _shadowMap);
+        _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.DepthComponent24, ShadowSize, ShadowSize, 0, PixelFormat.DepthComponent, PixelType.UnsignedInt, null);
+        void Parameter(TextureParameterName name, GLEnum value) => _gl.TexParameter(TextureTarget.Texture2D, name, (int)value);
+        Parameter(TextureParameterName.TextureMinFilter, GLEnum.Linear);
+        Parameter(TextureParameterName.TextureMagFilter, GLEnum.Linear);
+        Parameter(TextureParameterName.TextureWrapS, GLEnum.ClampToEdge);
+        Parameter(TextureParameterName.TextureWrapT, GLEnum.ClampToEdge);
+        Parameter(TextureParameterName.TextureCompareMode, GLEnum.CompareRefToTexture);
+        Parameter(TextureParameterName.TextureCompareFunc, GLEnum.Lequal);
+        _shadowTarget = _gl.GenFramebuffer();
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _shadowTarget);
+        _gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment, TextureTarget.Texture2D, _shadowMap, 0);
+        var none = GLEnum.None;
+        _gl.DrawBuffers(1, &none);
+        _gl.ReadBuffer(ReadBufferMode.None);
+        CheckTarget();
+
+        _ground = Create([-60, 0, 60, 60, 0, 60, 60, 0, -60, -60, 0, -60], [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], [0, 1, 2, 0, 2, 3]);
+    }
+
+    /// <summary>What to draw from now on.</summary>
+    public void Show(Model? model)
+    {
+        if (ReferenceEquals(model, _model)) return;
+        foreach (var mesh in _meshes.Values) Delete(mesh);
+        _meshes.Clear();
+        _model = model;
+    }
+
+    public FrameStats Render(View v)
+    {
+        // Everything is uploaded first, because that changes the bindings.
+        var draws = new List<Draw>();
+        if (_model is { } model)
+            foreach (var part in model.Parts)
+            {
+                var place = model.Place(part, v.Open);
+                foreach (var mesh in part.Meshes) draws.Add(new(Upload(mesh), mesh.Surface, place));
+            }
+        var hull = v.Collision && _model?.Hull is { } h ? Upload(h) : null;
+        var (min, max) = _model is null ? (-Vector3.One, Vector3.One) : (_model.Min, _model.Max);
+        var centre = (min + max) / 2;
+        float reach = Vector3.Distance(min, max) / 2 * (1.3f + v.Open * 0.4f);
+        EnsureTarget(v.Width, v.Height);
+        Reset();
+
+        var light = Matrix4x4.CreateLookAt(centre + Sun * reach * 3, centre, Vector3.UnitY) * Matrix4x4.CreateOrthographic(reach * 2, reach * 2, 0.01f, reach * 6);
+        DrawShadows(draws, light);
+
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _msaa);
+        _gl.Viewport(0, 0, (uint)v.Width, (uint)v.Height);
+        _gl.ClearColor(v.Background.X, v.Background.Y, v.Background.Z, 1);
+        _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+        _gl.ActiveTexture(TextureUnit.Texture0);
+        _gl.BindTexture(TextureTarget.Texture2D, _shadowMap);
+        if (v.Mode != ViewMode.Triangles)
+        {
+            Use(_plane);
+            Set(_plane, "uBackground", v.Background);
+            Set(_plane, "uCentre", centre with { Y = 0 });
+            Set(_plane, "uReach", reach * 3);
+            Set(_plane, "uModel", Matrix4x4.CreateTranslation(0, -0.001f, 0));
+            Elements(_ground.Triangles, PrimitiveType.Triangles, _ground.Count);
+        }
+        Use(_car);
+        DrawCar(draws, v.Mode);
+        if (hull is not null) DrawLines(hull, Matrix4x4.Identity, new(0.35f, 0.85f, 0.55f));
+
+        _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msaa);
+        _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, v.Framebuffer);
+        _gl.BlitFramebuffer(0, 0, v.Width, v.Height, 0, 0, v.Width, v.Height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, v.Framebuffer);
+        _gl.BindVertexArray(0);
+        _gl.UseProgram(0);
+        var error = _gl.GetError();
+        if (error != GLEnum.NoError) throw new InvalidOperationException($"OpenGL error {error} while drawing.");
+        return new(draws.Sum(d => d.Mesh.Count / 3), draws.Count);
+
+        void Use(uint program)
+        {
+            _gl.UseProgram(program);
+            Set(program, "uViewProjection", v.Camera * v.Projection);
+            Set(program, "uLight", light);
+            Set(program, "uSun", Sun);
+            Set(program, "uEye", v.Eye);
+            Set(program, "uTexel", reach * 2 / ShadowSize);
+            Set(program, "uShadow", 0);
+        }
+    }
+
+    private void DrawShadows(List<Draw> draws, Matrix4x4 light)
+    {
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _shadowTarget);
+        _gl.Viewport(0, 0, ShadowSize, ShadowSize);
+        _gl.Clear(ClearBufferMask.DepthBufferBit);
+        _gl.UseProgram(_depth);
+        Set(_depth, "uViewProjection", light);
+        _gl.Disable(EnableCap.CullFace);
+        _gl.Enable(EnableCap.PolygonOffsetFill);
+        _gl.PolygonOffset(1.5f, 3);
+        foreach (var draw in draws.Where(d => d.Surface.Opacity >= 1))
+        {
+            Set(_depth, "uModel", draw.Place);
+            Elements(draw.Mesh.Triangles, PrimitiveType.Triangles, draw.Mesh.Count);
+        }
+        _gl.Disable(EnableCap.PolygonOffsetFill);
+        _gl.Enable(EnableCap.CullFace);
+    }
+
+    private void DrawCar(List<Draw> draws, ViewMode mode)
+    {
+        if (mode == ViewMode.Triangles)
+        {
+            foreach (var draw in draws) DrawLines(draw.Mesh, draw.Place, new(0.93f, 0.72f, 0.36f));
+            return;
+        }
+        Set(_car, "uMode", mode == ViewMode.Shape ? 2 : 0);
+        foreach (var draw in draws.Where(d => d.Surface.Opacity >= 1)) Solid(draw);
+        // Glass goes last, over everything behind it.
+        if (mode == ViewMode.Shaded)
+        {
+            _gl.Enable(EnableCap.Blend);
+            _gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.Zero, BlendingFactor.One);
+            _gl.DepthMask(false);
+        }
+        foreach (var draw in draws.Where(d => d.Surface.Opacity < 1)) Solid(draw);
+        _gl.Disable(EnableCap.Blend);
+        _gl.DepthMask(true);
+
+        void Solid(Draw draw)
+        {
+            var s = draw.Surface;
+            Set(_car, "uModel", draw.Place);
+            Set(_car, "uColour", s.Colour);
+            Set(_car, "uMetal", s.Metal);
+            Set(_car, "uRough", s.Rough);
+            Set(_car, "uOpacity", s.Opacity);
+            Set(_car, "uCoat", s.ClearCoat);
+            Elements(draw.Mesh.Triangles, PrimitiveType.Triangles, draw.Mesh.Count);
+        }
+    }
+
+    private void DrawLines(Gpu mesh, Matrix4x4 place, Vector3 colour)
+    {
+        Set(_car, "uMode", 1);
+        Set(_car, "uColour", colour);
+        Set(_car, "uModel", place);
+        Elements(mesh.Lines, PrimitiveType.Lines, mesh.Count * 2);
+    }
+
+    // ---------------------------------------------------------------- the API underneath
+
+    private void Elements(uint vao, PrimitiveType kind, int count)
+    {
+        _gl.BindVertexArray(vao);
+        _gl.DrawElements(kind, (uint)count, DrawElementsType.UnsignedInt, null);
+    }
+
+    // Avalonia shares its context, so nothing about the state can be taken for granted.
+    private void Reset()
+    {
+        foreach (var cap in new[] { EnableCap.ScissorTest, EnableCap.StencilTest, EnableCap.Blend }) _gl.Disable(cap);
+        _gl.Enable(EnableCap.DepthTest);
+        _gl.DepthFunc(DepthFunction.Lequal);
+        _gl.DepthMask(true);
+        _gl.ColorMask(true, true, true, true);
+        _gl.Enable(EnableCap.CullFace);
+        _gl.CullFace(TriangleFace.Back);
+        _gl.FrontFace(FrontFaceDirection.Ccw);
+        _gl.BindSampler(0, 0);
+    }
+
+    private Gpu Upload(ModelMesh mesh) => _meshes.TryGetValue(mesh, out var known) ? known : _meshes[mesh] = Create(mesh.Positions, mesh.Normals, mesh.Indices);
+
+    /// <param name="normals">May be empty for something that's only drawn as lines.</param>
+    private Gpu Create(float[] positions, float[] normals, int[] indices)
+    {
+        var lines = new int[indices.Length * 2];
+        for (int i = 0; i < indices.Length; i++) (lines[i * 2], lines[i * 2 + 1]) = (indices[i], indices[i % 3 == 2 ? i - 2 : i + 1]);
+        uint p = Buffer(BufferTargetARB.ArrayBuffer, positions), n = Buffer(BufferTargetARB.ArrayBuffer, normals.Length > 0 ? normals : positions);
+        uint a = Buffer(BufferTargetARB.ElementArrayBuffer, indices), b = Buffer(BufferTargetARB.ElementArrayBuffer, lines);
+        return new(Vao(p, n, a), Vao(p, n, b), [p, n, a, b], indices.Length);
+    }
+
+    private uint Vao(uint positions, uint normals, uint indices)
+    {
+        uint vao = _gl.GenVertexArray();
+        _gl.BindVertexArray(vao);
+        foreach (var (slot, buffer) in new[] { (0u, positions), (1u, normals) })
+        {
+            _gl.BindBuffer(BufferTargetARB.ArrayBuffer, buffer);
+            _gl.EnableVertexAttribArray(slot);
+            _gl.VertexAttribPointer(slot, 3, VertexAttribPointerType.Float, false, 12, (void*)0);
+        }
+        _gl.BindBuffer(BufferTargetARB.ElementArrayBuffer, indices);
+        _gl.BindVertexArray(0);
+        return vao;
+    }
+
+    private uint Buffer<T>(BufferTargetARB target, T[] data) where T : unmanaged
+    {
+        _gl.BindVertexArray(0);
+        uint buffer = _gl.GenBuffer();
+        _gl.BindBuffer(target, buffer);
+        fixed (T* p = data) _gl.BufferData(target, (nuint)(data.Length * sizeof(T)), p, BufferUsageARB.StaticDraw);
+        return buffer;
+    }
+
+    private void EnsureTarget(int width, int height)
+    {
+        if (_size == (width, height)) return;
+        ReleaseTarget();
+        _size = (width, height);
+        _msaaColour = Storage(InternalFormat.Rgba8);
+        _msaaDepth = Storage(InternalFormat.DepthComponent24);
+        _msaa = _gl.GenFramebuffer();
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _msaa);
+        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, RenderbufferTarget.Renderbuffer, _msaaColour);
+        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment, RenderbufferTarget.Renderbuffer, _msaaDepth);
+        CheckTarget();
+
+        uint Storage(InternalFormat format)
+        {
+            uint buffer = _gl.GenRenderbuffer();
+            _gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, buffer);
+            _gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, 4, format, (uint)width, (uint)height);
+            return buffer;
+        }
+    }
+
+    private void CheckTarget()
+    {
+        var status = _gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+        if (status != GLEnum.FramebufferComplete) throw new InvalidOperationException($"Framebuffer incomplete: {status}");
+    }
+
+    private uint Program(string vertex, string fragment)
+    {
+        string header = _es ? "#version 300 es\nprecision highp float;\nprecision highp int;\n" : "#version 330 core\n";
+        uint program = _gl.CreateProgram();
+        foreach (var (type, source) in new[] { (ShaderType.VertexShader, vertex), (ShaderType.FragmentShader, fragment) })
+        {
+            uint shader = _gl.CreateShader(type);
+            _gl.ShaderSource(shader, header + source);
+            _gl.CompileShader(shader);
+            if (_gl.GetShader(shader, ShaderParameterName.CompileStatus) == 0) throw new InvalidOperationException($"{type}: {_gl.GetShaderInfoLog(shader)}");
+            _gl.AttachShader(program, shader);
+            _gl.DeleteShader(shader);
+        }
+        _gl.LinkProgram(program);
+        if (_gl.GetProgram(program, ProgramPropertyARB.LinkStatus) == 0) throw new InvalidOperationException(_gl.GetProgramInfoLog(program));
+        return program;
+    }
+
+    private int At(uint program, string name) => _uniforms.TryGetValue((program, name), out int at) ? at : _uniforms[(program, name)] = _gl.GetUniformLocation(program, name);
+    private void Set(uint program, string name, Matrix4x4 value) => _gl.UniformMatrix4(At(program, name), 1, false, (float*)&value);
+    private void Set(uint program, string name, Vector3 value) => _gl.Uniform3(At(program, name), value.X, value.Y, value.Z);
+    private void Set(uint program, string name, float value) => _gl.Uniform1(At(program, name), value);
+    private void Set(uint program, string name, int value) => _gl.Uniform1(At(program, name), value);
+
+    private void Delete(Gpu mesh)
+    {
+        _gl.DeleteVertexArray(mesh.Triangles);
+        _gl.DeleteVertexArray(mesh.Lines);
+        foreach (uint buffer in mesh.Buffers) _gl.DeleteBuffer(buffer);
+    }
+
+    private void ReleaseTarget()
+    {
+        if (_msaa == 0) return;
+        _gl.DeleteFramebuffer(_msaa);
+        _gl.DeleteRenderbuffer(_msaaColour);
+        _gl.DeleteRenderbuffer(_msaaDepth);
+        _msaa = 0;
+    }
+
+    public void Dispose()
+    {
+        foreach (var mesh in _meshes.Values.Append(_ground)) Delete(mesh);
+        ReleaseTarget();
+        _gl.DeleteFramebuffer(_shadowTarget);
+        _gl.DeleteTexture(_shadowMap);
+        foreach (uint program in new[] { _car, _depth, _plane }) _gl.DeleteProgram(program);
+    }
+}

@@ -1,0 +1,64 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+
+namespace BadMotors.Core;
+
+/// <summary>A GLB read back from disk, as far as BadMotors writes them. Used to check files and to look at those of the old version.</summary>
+public sealed class GlbFile
+{
+    /// <summary>A mesh with one material, as it is in the file.</summary>
+    public sealed record Primitive(string Material, float[] Positions, float[] Normals, float[] Uvs, int[] Indices);
+
+    /// <param name="Parent">Name of the node above it, or null for the root.</param>
+    /// <param name="Position">Measured from the origin of the file, not from the parent.</param>
+    public sealed record Node(string Name, string? Parent, Vec3 Position, JsonNode? Extras, IReadOnlyList<Primitive> Primitives);
+
+    private readonly JsonNode _json;
+    private readonly byte[] _data;
+
+    /// <summary>In the order of the file.</summary>
+    public IReadOnlyList<Node> Nodes { get; }
+    public IReadOnlyDictionary<string, JsonNode> Materials { get; }
+    public JsonNode Vehicle => _json["asset"]!["extras"]!["vehicle"]!;
+    public JsonNode Recipe => _json["asset"]!["extras"]!["recipe"]!;
+    public JsonArray? Animations => _json["animations"] as JsonArray;
+
+    public GlbFile(byte[] file)
+    {
+        if (file.Length < 28 || BinaryPrimitives.ReadUInt32LittleEndian(file) != 0x46546c67) throw new FormatException("This isn't a GLB file.");
+        int length = (int)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(12));
+        _json = JsonNode.Parse(file.AsSpan(20, length))!;
+        _data = file[(28 + length)..];
+        Materials = _json["materials"]!.AsArray().ToDictionary(m => (string)m!["name"]!, m => m!);
+        Nodes = ReadNodes();
+    }
+
+    private Node[] ReadNodes()
+    {
+        var nodes = _json["nodes"]!.AsArray();
+        var parent = new int?[nodes.Count];
+        for (int i = 0; i < nodes.Count; i++)
+            foreach (var child in nodes[i]!["children"]?.AsArray() ?? []) parent[(int)child!] = i;
+        Vec3 Place(int i)
+        {
+            var own = nodes[i]!["translation"] is JsonArray t ? new Vec3((double)t[0]!, (double)t[1]!, (double)t[2]!) : Vec3.Zero;
+            return parent[i] is { } p ? Place(p) + own : own;
+        }
+        return [.. nodes.Select((n, i) => new Node((string)n!["name"]!, parent[i] is { } p ? (string)nodes[p]!["name"]! : null, Place(i), n["extras"],
+            n["mesh"] is { } mesh ? [.. _json["meshes"]![(int)mesh]!["primitives"]!.AsArray().Select(q => ReadPrimitive(q!))] : []))];
+    }
+
+    private Primitive ReadPrimitive(JsonNode p)
+    {
+        float[] Vectors(string name) => p["attributes"]![name] is { } accessor ? MemoryMarshal.Cast<byte, float>(Bytes((int)accessor)).ToArray() : [];
+        string material = p["material"] is { } m ? (string)_json["materials"]![(int)m]!["name"]! : "";
+        return new(material, Vectors("POSITION"), Vectors("NORMAL"), Vectors("TEXCOORD_0"), [.. MemoryMarshal.Cast<byte, ushort>(Bytes((int)p["indices"]!)).ToArray().Select(i => (int)i)]);
+    }
+
+    private ReadOnlySpan<byte> Bytes(int accessor)
+    {
+        var view = _json["bufferViews"]![(int)_json["accessors"]![accessor]!["bufferView"]!]!;
+        return _data.AsSpan((int)view["byteOffset"]!, (int)view["byteLength"]!);
+    }
+}

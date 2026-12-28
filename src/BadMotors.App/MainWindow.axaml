@@ -1,0 +1,77 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="using:BadMotors.App"
+        x:Class="BadMotors.App.MainWindow" Title="BadMotors" Width="1480" Height="920" MinWidth="1100" MinHeight="620"
+        Background="{StaticResource Night}" WindowStartupLocation="CenterScreen">
+  <Grid RowDefinitions="Auto,*" ColumnDefinitions="400,*,270">
+
+    <Border Grid.ColumnSpan="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,8">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <TextBlock Text="BadMotors" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,24,0" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <Button x:Name="UndoButton" Content="Undo" ToolTip.Tip="Ctrl+Z" />
+          <Button x:Name="RedoButton" Content="Redo" ToolTip.Tip="Ctrl+Y" />
+          <TextBlock x:Name="StatusText" Classes="muted" VerticalAlignment="Center" Margin="8,0" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+          <Button x:Name="OpenButton" Content="Open recipe" ToolTip.Tip="Ctrl+O" />
+          <Button x:Name="SaveButton" Content="Save recipe" ToolTip.Tip="Ctrl+S" />
+          <Button x:Name="ExportButton" Classes="primary" Content="Export GLB" ToolTip.Tip="The level of detail that's shown. Ctrl+E" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+      <ScrollViewer>
+        <StackPanel Margin="12,0,18,14">
+          <TextBlock Classes="group" Text="Start from" />
+          <UniformGrid x:Name="Starts" Columns="3" Margin="-2,0" />
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,12,0,10">
+            <TextBlock Text="Seed" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <NumericUpDown x:Name="SeedBox" Grid.Column="1" Minimum="0" Maximum="4294967295" FormatString="0" ShowButtonSpinner="False" MinWidth="0" VerticalContentAlignment="Center"
+                           AutomationProperties.Name="Seed" ToolTip.Tip="0 is the pure design, any other number varies it a little" />
+            <Button x:Name="ShuffleButton" Grid.Column="2" Content="Shuffle" Margin="6,0,0,0" ToolTip.Tip="Another seed; what you've set stays. Ctrl+R" />
+            <Button x:Name="SurpriseButton" Grid.Column="3" Content="Surprise me" Margin="6,0,0,0" ToolTip.Tip="Other proportions and options too, except those with a lock. Ctrl+Shift+R" />
+          </Grid>
+          <app:ParameterPanel x:Name="Parameters" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <Grid Grid.Row="1" Grid.Column="1" ClipToBounds="True">
+      <app:CarViewport x:Name="View" />
+      <StackPanel x:Name="ViewButtons" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="8" />
+      <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="8" Background="#D01B2025" CornerRadius="7" Padding="10,5" IsHitTestVisible="False">
+        <TextBlock Classes="muted" Text="Drag: turn     Right drag: move     Wheel: nearer     Double-click: whole car" />
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="1" Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0">
+      <ScrollViewer>
+        <StackPanel Margin="14,0,16,14">
+          <TextBlock Classes="group" Text="Show" />
+          <Grid ColumnDefinitions="80,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="5">
+            <TextBlock Text="Detail" VerticalAlignment="Center" />
+            <ComboBox x:Name="LevelList" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Detail">
+              <ComboBoxItem Content="Close by" />
+              <ComboBoxItem Content="In the middle" />
+              <ComboBoxItem Content="Far away" />
+            </ComboBox>
+            <TextBlock Grid.Row="1" Text="Drawing" VerticalAlignment="Center" />
+            <ComboBox x:Name="ModeList" Grid.Row="1" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Drawing">
+              <ComboBoxItem Content="Painted" />
+              <ComboBoxItem Content="Triangles" />
+              <ComboBoxItem Content="Shape only" />
+            </ComboBox>
+            <TextBlock x:Name="OpenLabel" Grid.Row="2" Text="Open doors" VerticalAlignment="Center" />
+            <Slider x:Name="OpenSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="1" AutomationProperties.Name="Open doors" />
+          </Grid>
+          <CheckBox x:Name="CollisionBox" Content="Collision shape" />
+          <TextBlock Classes="group" Text="This car" />
+          <Grid x:Name="Facts" ColumnDefinitions="90,*" />
+          <TextBlock Classes="group" Text="Not here yet" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="So far this version builds sedans from the 1940s, and from the 1960s to today. The other cars and trucks come next, together with the 1920s, 30s and 50s. Use the old BadMotors for those." />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</Window>
