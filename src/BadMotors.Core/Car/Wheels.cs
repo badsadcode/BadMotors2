@@ -95,13 +95,17 @@ internal static class Wheels
     private static void Make(CarBuild car, string part, Vec3 hub, int side, double radius, double width)
     {
         var d = car.Design;
-        bool near = car.Detail.Parts > 0, blocks = d.Tyres is "tractor" or "mud" && near; // their lugs make up the rest of the radius
-        var wheel = new Wheel(car, part, hub, side, blocks ? radius * 0.92 : radius, width);
-        Tyre(wheel);
-        if (wheel.IsWire && near) LookThrough(wheel);
-        else if (d.Rim is "five" or "ten" or "blade" && near) Spoked(wheel);
-        else Pressed(wheel);
-        if (wheel.IsSpare) return;
+        bool near = car.Detail.Parts > 0, blocks = d.Tyres is "tractor" or "mud" && near, spare = part.StartsWith("Spare");
+        if (d.Load == "fifth" && d.Rim == "steel" && !spare) LorryWheel.Draw(car, part, hub, side, radius, width, d.Twin && !part.StartsWith("Wheel_F"), d.Trailer != "none");
+        else
+        {
+            var wheel = new Wheel(car, part, hub, side, blocks ? radius * 0.92 : radius, width); // the lugs make up the rest of the radius
+            Tyre(wheel);
+            if (wheel.IsWire && near) LookThrough(wheel);
+            else if (d.Rim is "five" or "ten" or "blade" && near) Spoked(wheel);
+            else Pressed(wheel);
+        }
+        if (spare) return;
         if (blocks && d.Tyres == "tractor") Treads.Lugs(car, part, hub, radius, width);
         if (blocks && d.Tyres == "mud") Treads.Blocks(car, part, hub, radius, width);
         if (near && d.Spikes != "none")

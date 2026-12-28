@@ -20,14 +20,14 @@ internal static class Campers
         var kit = new BodyKit(car);
         double front = z.RoofFront - 0.16, back = Math.Max(z.RoofRear + 0.12, front - 2.7);
         double half = Math.Min(skin.RoofX(front - 0.2), skin.RoofX(back)) - 0.05, y = Math.Max(skin.RoofY(front), skin.RoofY((front + back) / 2)) - 0.012;
-        if (d.Poptop == "high") HighRoof(kit, front, back, half + 0.02, y);
+        if (d.Poptop == "high") HighRoof(car, kit, front, back, half + 0.02, y);
         else PopUpRoof(kit, front, back, half, y);
     }
 
     /// <summary>One moulding, with small windows in its flanks.</summary>
-    private static void HighRoof(BodyKit kit, double front, double back, double half, double y)
+    private static void HighRoof(CarBuild car, BodyKit kit, double front, double back, double half, double y)
     {
-        var z = kit.Car.Skin.Places;
+        var z = car.Skin.Places;
         const double height = 0.46;
         double rear = Math.Max(z.RoofRear - 0.02, z.Tail + 0.1), top = y + height;
         Block(kit, Body, [new(z.RoofFront + 0.08, y - 0.05), new(z.RoofFront - 0.1, y + 0.16), new(z.RoofFront - 0.5, top - 0.03), new(z.RoofFront - 0.8, top), new(rear + 0.16, top - 0.02), new(rear + 0.02, top - 0.14), new(rear - 0.02, y - 0.05)],
@@ -143,6 +143,9 @@ internal static class Campers
     public static void Bed(BodyKit kit, Vec3 at, double width, double length)
     {
         const double height = 0.42;
+        bool lengthwise = length > width;
+        foreach (int side in Math.Min(width, length) > 1.1 ? CarBuild.BothSides : [0]) // a wide one is for two
+            kit.Car.Places.Add(new(Body, at + new Vec3(lengthwise ? side * width * 0.25 : 0, height + 0.14, lengthwise ? 0 : side * length * 0.25), Pose: "lie", Turn: lengthwise ? 0 : Math.PI / 2));
         kit.Box(Body, at + new Vec3(0, height / 2, 0), width, height, length, Material.WoodPale);
         kit.Box(Body, at + new Vec3(0, height + 0.07, 0), width - 0.02, 0.14, length - 0.02, Material.Seat, chamfer: 0.04);
     }
@@ -150,6 +153,8 @@ internal static class Campers
     /// <summary>A bench. `back` is 1 when you lean forward on it, -1 when you lean back, 0 without a back.</summary>
     public static void Bench(BodyKit kit, Vec3 at, double width, double depth, int back = 0)
     {
+        int places = Math.Max(1, (int)Maths.Round(width / 0.55));
+        for (int i = 0; i < places; i++) kit.Car.Places.Add(new(Body, at + new Vec3((0.5 - (i + 0.5) / places) * width, 0.5, -back * 0.05), Turn: back > 0 ? Math.PI : 0));
         kit.Box(Body, at + new Vec3(0, 0.2, 0), width, 0.4, depth, Material.WoodPale);
         kit.Box(Body, at + new Vec3(0, 0.45, 0), width, 0.1, depth, Material.Seat);
         if (back != 0) kit.Box(Body, at + new Vec3(0, 0.72, back * (depth / 2 - 0.05)), width, 0.46, 0.1, Material.Seat, chamfer: 0.03);
@@ -193,15 +198,15 @@ internal static class Campers
         var (d, skin) = (car.Design, car.Skin);
         var kit = new BodyKit(car);
         double front = skin.Band[car.Columns.RearPillar].Min(p => p.Z) - 0.06, rail = Math.Max(d.BeltRearY, d.TailY) + 0.02;
-        if (d.Camper == "canopy") Canopy(kit, front, rail);
-        else Cabin(kit, front, rail);
+        if (d.Camper == "canopy") Canopy(car, kit, front, rail);
+        else Cabin(car, kit, front, rail);
     }
 
     /// <summary>A canopy as high as the cab.</summary>
-    private static void Canopy(BodyKit kit, double front, double rail)
+    private static void Canopy(CarBuild car, BodyKit kit, double front, double rail)
     {
         var d = kit.Car.Design;
-        double back = kit.Car.Skin.Places.Tail, length = front - back, half = d.Width / 2 - 0.08, top = Math.Max(rail + 0.36, d.Height - 0.05), h = top - rail;
+        double back = car.Skin.Places.Tail, length = front - back, half = d.Width / 2 - 0.08, top = Math.Max(rail + 0.36, d.Height - 0.05), h = top - rail;
         double[] lean = [0, 0.05, h * 0.42, h * 0.55, h * 0.6];
         _ = new BayBody(kit, new()
         {
@@ -217,9 +222,9 @@ internal static class Campers
     }
 
     /// <summary>A whole camper with the bed over the roof of the cab.</summary>
-    private static void Cabin(BodyKit kit, double front, double rail)
+    private static void Cabin(CarBuild car, BodyKit kit, double front, double rail)
     {
-        var (car, d, skin, z) = (kit.Car, kit.Car.Design, kit.Car.Skin, kit.Car.Skin.Places);
+        var (d, skin, z) = (car.Design, car.Skin, car.Skin.Places);
         double half = d.Width / 2 + 0.05, top = Math.Max(d.Height + 0.62, rail + 1.2), y0 = rail + 0.035, stripe = y0 + 0.2, belt = stripe + 0.12, glass = Math.Min(belt + 0.5, top - 0.4);
         double back = z.Tail - 0.06, length = front - back, middle = Maths.Lerp(front, back, 0.5);
         if (kit.Detail > 0) // the part that stands between the wheel boxes
@@ -256,6 +261,7 @@ internal static class Campers
 
         if (car.Detail.Opens)
         {
+            car.Places.Add(new(Body, new(half - 0.42, y0 + 0.35, middle), Pose: "lie"));
             kit.Box(Body, new(half - 0.42, y0 + 0.2, middle), 0.52, 0.3, length - 0.5, Material.Seat);
             Galley(kit, new(-half + 0.36, y0 + 0.04, Maths.Lerp(front, back, 0.32)), length * 0.4, 0.42, 0.32);
         }

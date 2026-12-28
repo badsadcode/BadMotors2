@@ -5,6 +5,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="BadMotors.Core.Tests" />
     <PackageReference Include="Silk.NET.Windowing" Version="2.23.0" />
     <ProjectReference Include="../BadMotors.Core/BadMotors.Core.csproj" />
     <ProjectReference Include="../BadMotors.Rendering/BadMotors.Rendering.csproj" />

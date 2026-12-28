@@ -20,6 +20,10 @@ internal sealed record Bay(double Length, BayKind Left, BayKind Right)
     /// <summary>Its window is one pane with the one before it.</summary>
     public bool Joined { get; init; }
 
+    /// <summary>`n` equal bays that share a length.</summary>
+    public static IEnumerable<Bay> Row(int n, double length, BayKind left, BayKind right) => Enumerable.Range(0, n).Select(_ => new Bay(length / n, left, right));
+    public static IEnumerable<Bay> Row(int n, double length, BayKind kind) => Row(n, length, kind, kind);
+
     public BayKind On(int side) => side > 0 ? Left : Right;
 }
 
@@ -88,8 +92,11 @@ internal sealed class BayBody
         public bool IsDoor => Kind is BayKind.Door or BayKind.Gate;
     }
 
+    /// <summary>The panes of the windows on a side.</summary>
+    public IEnumerable<IReadOnlyList<Face>> WindowsOn(int side) => _cells.Where(c => c.Side == side && c.Kind == BayKind.Window).Select(c => c.Glass);
+
     private readonly BodyKit _kit;
-    private readonly CarBuild _car;
+    private readonly Workshop _car;
     private readonly Mesh _mesh;
     private readonly BayPlan _plan;
     private readonly int _bays, _rows;
@@ -270,13 +277,13 @@ internal sealed class BayBody
         foreach (var c in _cells)
             if (c.Pane is not null)
             {
-                _car.AddNode(new(c.Pane, c.Door ?? "Body", c.Door is null ? Vec3.Zero : _car.Nodes[c.Door].Pivot) { Part = "window" });
-                CarBuild.Claim(c.Glass, c.Pane);
+                _kit.AddNode(new(c.Pane, c.Door ?? "Body", c.Door is null ? Vec3.Zero : _car.Nodes[c.Door].Pivot) { Part = "window" });
+                _kit.Claim(c.Glass, c.Pane);
             }
         if (lining is null) return;
         foreach (var (f, source) in lining.Faces)
         {
-            f.Part = source?.Part ?? "Body";
+            f.Part = source?.Part ?? _kit.Root;
             if (source?.Material != Material.Underbody) f.Material = _plan.Inside;
         }
     }
@@ -310,18 +317,18 @@ internal sealed class BayBody
             if (_plan.Doors == BayDoors.Slide)
             {
                 double way = Maths.Hypot(_plan.DoorPop, width * 0.94);
-                _car.AddNode(new(part, "Body", new(x, y, (front + back) / 2)) { Part = "door", Slide = new(new(c.Side * _plan.DoorPop / way, 0, leaf * width * 0.94 / way), way) });
+                _kit.AddNode(new(part, "Body", new(x, y, (front + back) / 2)) { Part = "door", Slide = new(new(c.Side * _plan.DoorPop / way, 0, leaf * width * 0.94 / way), way) });
             }
             else
-                _car.AddNode(new(part, "Body", new(x, y, pairs && leaf < 0 ? back + 0.02 : front - 0.02)) { Part = "door", Hinge = new(Vec3.Up, -c.Side * (pairs ? leaf * 1.45 : 1.3)) });
+                _kit.AddNode(new(part, "Body", new(x, y, pairs && leaf < 0 ? back + 0.02 : front - 0.02)) { Part = "door", Hinge = new(Vec3.Up, -c.Side * (pairs ? leaf * 1.45 : 1.3)) });
 
-            CarBuild.Claim(c.Faces, part);
+            _kit.Claim(c.Faces, part);
             if (_kit.Detail == 0) continue;
             var cut = _mesh.Cut(c.Faces, 0.006, lining is null ? 0.01 : 0.045, lining is null ? 0.015 : 0.045, Material.Trim, Material.Trim, lining?.TwinOf);
-            CarBuild.Claim(cut.Fold, part);
-            CarBuild.Claim(cut.Jamb, "Body");
+            _kit.Claim(cut.Fold, part);
+            _kit.Claim(cut.Jamb, "Body");
             double meeting = leaf > 0 ? back : front;
-            if (pairs) CarBuild.Claim(cut.Jamb.Where(f => f.Corners.All(v => Math.Abs(_mesh.Points[v].Z - meeting) < 0.03)), part);
+            if (pairs) _kit.Claim(cut.Jamb.Where(f => f.Corners.All(v => Math.Abs(_mesh.Points[v].Z - meeting) < 0.03)), part);
         }
     }
 
@@ -333,6 +340,6 @@ internal sealed class BayBody
         var (low, high) = (_plan.Profile[_plan.Windows.From], _plan.Profile[_plan.Windows.To]);
         double y0 = low.Y + frame + 0.03, y1 = high.Y - frame - 0.03, x = Math.Min(low.X, high.X) * c.Side, front = _edges[c.Bay], back = _edges[c.Bay + 1];
         int n = Math.Max(2, (int)Maths.Round((y1 - y0) / 0.14));
-        for (int i = 0; i < n; i++) _car.Box("Body", new(x - c.Side * 0.004, y0 + (i + 0.5) / n * (y1 - y0), (front + back) / 2), 0.03, 0.035, front - back - frame * 2 - 0.05, Material.Roof);
+        for (int i = 0; i < n; i++) _kit.Box("Body", new(x - c.Side * 0.004, y0 + (i + 0.5) / n * (y1 - y0), (front + back) / 2), 0.03, 0.035, front - back - frame * 2 - 0.05, Material.Roof);
     }
 }

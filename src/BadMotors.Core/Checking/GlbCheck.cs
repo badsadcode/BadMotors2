@@ -5,7 +5,6 @@ namespace BadMotors.Core;
 
 /// <summary>
 /// Compares two GLB files of the same car, usually one from the old version and one from this one. Order counts: nodes, materials per node, vertices and triangles all have to be the same.
-/// Left out on purpose, because they come with a later stage: the places for seats and cargo (nodes Place_* and Space_*) and their numbers in the vehicle data.
 /// </summary>
 public static class GlbCheck
 {
@@ -25,7 +24,7 @@ public static class GlbCheck
     {
         var ties = new List<string>();
         var problems = new List<string>();
-        GlbFile.Node[] a = [.. old.Nodes.Where(n => !IsLater(n.Name))], b = [.. mine.Nodes.Where(n => !IsLater(n.Name))];
+        GlbFile.Node[] a = [.. old.Nodes], b = [.. mine.Nodes];
         if (!a.Select(n => n.Name).SequenceEqual(b.Select(n => n.Name)))
         {
             string[] missing = [.. a.Select(n => n.Name).Except(b.Select(n => n.Name))], extra = [.. b.Select(n => n.Name).Except(a.Select(n => n.Name))];
@@ -34,8 +33,9 @@ public static class GlbCheck
         foreach (var n in a)
             if (b.FirstOrDefault(m => m.Name == n.Name) is { } m) CompareNode(n, m, problems, ties);
 
-        CompareJson("vehicle", WithoutLater(old.Vehicle), WithoutLater(mine.Vehicle), problems);
-        CompareJson("recipe", old.Recipe, mine.Recipe, problems);
+        CompareJson("vehicle", old.Vehicle, mine.Vehicle, problems);
+        CompareJson("recipe", old.Recipe, CaseList.AsOldRecipe(mine.Recipe), problems);
+        CompareAnimations(old, mine, problems);
         foreach (string name in old.Materials.Keys.Union(mine.Materials.Keys))
         {
             CompareJson("material " + name, old.Materials.GetValueOrDefault(name), mine.Materials.GetValueOrDefault(name), problems);
@@ -63,22 +63,26 @@ public static class GlbCheck
         if (count > a.Width * a.Height * TexelTolerance) problems.Add($"{what}: {count} of {a.Width * a.Height} texels differ, by up to {worst}");
     }
 
-    /// <summary>Seats, cargo spaces, controls and animations come with stage four.</summary>
-    private static bool IsLater(string node) => node.StartsWith("Place_") || node.StartsWith("Space_");
-
-    private static JsonNode WithoutLater(JsonNode vehicle)
+    private static void CompareAnimations(GlbFile old, GlbFile mine, List<string> problems)
     {
-        var copy = vehicle.DeepClone().AsObject();
-        copy.Remove("seats");
-        copy.Remove("spaces");
-        copy.Remove("controls");
-        return copy;
+        string[] a = [.. old.Animations.Select(m => m.Name)], b = [.. mine.Animations.Select(m => m.Name)];
+        if (!a.SequenceEqual(b)) { problems.Add($"animations: [{string.Join(", ", b)}] instead of [{string.Join(", ", a)}]"); return; }
+        foreach (var (p, q) in old.Animations.Zip(mine.Animations))
+        {
+            string name = "animation " + p.Name;
+            if (p.Loops != q.Loops) problems.Add($"{name}: only one of them loops");
+            CompareNumbers($"{name} times", p.Times, q.Times, NumberTolerance, problems);
+            string[] moves = [.. p.Tracks.Select(t => t.What)], others = [.. q.Tracks.Select(t => t.What)];
+            if (!moves.SequenceEqual(others)) problems.Add($"{name}: moves [{string.Join(", ", others)}] instead of [{string.Join(", ", moves)}]");
+            else foreach (var (t, u) in p.Tracks.Zip(q.Tracks)) CompareNumbers($"{name}, {t.What}", t.Values, u.Values, PositionTolerance, problems);
+        }
     }
 
     private static void CompareNode(GlbFile.Node a, GlbFile.Node b, List<string> problems, List<string> ties)
     {
         if (a.Parent != b.Parent) problems.Add($"{a.Name}: hangs on {b.Parent} instead of {a.Parent}");
         if (!((a.Position - b.Position).Length <= PositionTolerance)) problems.Add($"{a.Name}: its pivot is {(a.Position - b.Position).Length * 1000:F3} mm off");
+        CompareJson(a.Name + ".rotation", a.Rotation, b.Rotation, problems);
         CompareJson(a.Name, a.Extras, b.Extras, problems);
         string[] materials = [.. a.Primitives.Select(p => p.Material)], others = [.. b.Primitives.Select(p => p.Material)];
         if (!materials.SequenceEqual(others))

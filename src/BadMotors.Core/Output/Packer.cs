@@ -3,15 +3,16 @@ namespace BadMotors.Core;
 /// <summary>The last step: sorts faces into nodes, and per node into one buffer for each material.</summary>
 internal static class Packer
 {
-    public static Car Pack(CarBuild car, CarRecipe recipe, IReadOnlyDictionary<Material, string> colours, int openEdges)
+    public static Car Pack(Workshop car, CarRecipe recipe, IReadOnlyDictionary<Material, string> colours, Drawn drawn)
     {
         var mesh = car.Mesh;
         var byPart = mesh.Faces.GroupBy(f => f.Part ?? "Body").ToDictionary(g => g.Key, g => g.ToList());
         if (byPart.Keys.FirstOrDefault(k => !car.Nodes.ContainsKey(k)) is { } orphan) throw new InvalidOperationException($"There are faces for {orphan}, but no such part.");
 
         // A part without faces only stays when something hangs on it.
+        bool near = (recipe.Lod ?? 0) == 0; // people and cargo only matter close up
         var used = new HashSet<string> { "Body" };
-        foreach (string name in byPart.Keys)
+        foreach (string name in byPart.Keys.Concat(near ? [.. car.Places.Select(p => p.Parent), .. car.Spaces.Select(s => s.Parent)] : []))
             for (string? n = name; n is not null; n = car.Nodes[n].Parent) used.Add(n);
 
         var template = new Template(mesh, car.Design);
@@ -28,7 +29,23 @@ internal static class Packer
         double lift = car.Design.Lift;
         if (lift != 0) foreach (var node in car.Nodes.Values) node.Pivot += Vec3.Up * lift;
         (min, max) = (min + Vec3.Up * lift, max + Vec3.Up * lift);
-        return new(recipe, car.Design, parts, colours, min, max, MakeHull(car), car.Damage.Odd, openEdges);
+        var made = new Car(recipe, car.Design, parts, colours, min, max, car is CarBuild body ? MakeHull(body) : drawn.Shape ?? MakeBox(min, max), (car as CarBuild)?.Damage.Odd ?? [], drawn.OpenEdges) { Data = drawn.Data, Coupling = drawn.Coupling, Offers = drawn.Offers };
+        return near ? Equip(made, car) : made with { Controls = ControlFinder.Find(parts, [], null) };
+    }
+
+    /// <summary>Finds out how people use the finished car: where they sit, what they load and what they work.</summary>
+    private static Car Equip(Car made, Workshop car)
+    {
+        var up = Vec3.Up * car.Design.Lift;
+        var around = new Surroundings(made.Parts);
+        var places = Seating.Find(made.Parts, car.Places.Select(p => p with { At = p.At + up }), car.Design.Width, around, car.Design.Shape, made.Data?.On);
+        var controls = ControlFinder.Find(made.Parts, places, around);
+        return made with
+        {
+            Places = [.. places.Select(p => p with { Controls = [.. controls.Where(c => c.By.Contains(p.Name)).Select(c => c.Id)] })],
+            Spaces = Stowage.Measure(made.Parts, [.. car.Spaces.Select(s => s with { Floor = s.Floor + up })]),
+            Controls = controls,
+        };
     }
 
     /// <summary>A buffer that's still growing. Vertices that agree to a tenth of a millimetre are shared.</summary>
@@ -72,6 +89,13 @@ internal static class Packer
             else for (int i = 1; i + 1 < ids.Length; i++) buffer.Indices.AddRange([ids[0], ids[i], ids[i + 1]]);
         }
         return [.. buffers.Select(b => new Primitive(b.Key, [.. b.Value.Positions], [.. b.Value.Normals], [.. b.Value.Uvs], [.. b.Value.Indices]))];
+    }
+
+    private static Hull MakeBox(Vec3 min, Vec3 max)
+    {
+        double low = Math.Max(0, min.Y);
+        double[] points = [.. new[] { low, max.Y }.SelectMany(y => new[] { min.X, y, max.Z, max.X, y, max.Z, max.X, y, min.Z, min.X, y, min.Z })];
+        return new([.. points.Select(v => (float)v)], [0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7]);
     }
 
     /// <summary>Three rectangles on top of each other: the floor, the widest part of the body, and the roof.</summary>

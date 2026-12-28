@@ -26,7 +26,7 @@ internal static class Vintage
     // ---------------------------------------------------------------- shapes
 
     /// <summary>A closed skin through rings of points. Its own volume tells which way is out. `material` names the stuff between point k of a ring and the next.</summary>
-    public static List<Face> Loft(CarBuild car, IReadOnlyList<Vec3[]> rings, Func<int, Material> material, double smooth)
+    public static List<Face> Loft(Workshop car, IReadOnlyList<Vec3[]> rings, Func<int, Material> material, double smooth)
     {
         var mesh = car.Mesh;
         int[][] ids = [.. rings.Select(r => r.Select(mesh.Loose).ToArray())];

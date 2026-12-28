@@ -82,6 +82,7 @@ internal sealed class FireLadder(CarBuild car, BedPlace at)
         if (_kit.Detail > 0) // the operator's place
         {
             const double x = 0.56;
+            if (car.Detail.Opens) car.Places.Add(new(Table, new(x, _top + 0.31, z - 0.4), "operator"));
             _kit.Box(Table, new(x, _top + 0.42, z - 0.1), 0.26, 0.42, 0.24, Material.Trim, chamfer: 0.03);
             _kit.Box(Table, new(x, _top + 0.26, z - 0.42), 0.34, 0.1, 0.32, Material.Seat);
             _kit.Box(Table, new(x, _top + 0.5, z - 0.57), 0.34, 0.42, 0.07, Material.Seat);

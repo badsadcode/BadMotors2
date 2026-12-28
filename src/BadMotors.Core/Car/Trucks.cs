@@ -118,7 +118,7 @@ internal static class Trucks
         bool fine = car.Detail.Parts > 1, old = d.RoundWings;
         double cabBack = Math.Min(skin.Band[car.Columns.RearPillar].Min(p => p.Z), skin.Deck[0][0].Z) - 0.07;
         double y = old ? Vintage.BedY(d) : d.LoadY;
-        var bed = new BedPlace(old ? Vintage.BedWidth(car) : d.LoadW ?? d.Width, y, d.LoadH, cabBack - (d.Stack != "none" || d.Gear != "none" ? 0.34 : 0), z.Tail + 0.02, Math.Max(d.Clearance + 0.12, y - 0.2));
+        var bed = new BedPlace(old ? Vintage.BedWidth(car) : d.LoadW ?? d.Width, y, d.LoadH, cabBack - BigRig.SleeperLength(d) - (d.Stack != "none" || d.Gear != "none" ? 0.34 : 0), z.Tail + 0.02, Math.Max(d.Clearance + 0.12, y - 0.2));
 
         double frameEnd = d.Load == "slide" ? SlideBed.FrameEnd(bed) : bed.Back;
         foreach (int side in CarBuild.BothSides) car.Box(Body, new(side * 0.4, bed.Rail, (bed.Front + 0.5 + frameEnd) / 2), 0.09, 0.18, bed.Front + 0.5 - frameEnd, Material.Underbody);
@@ -129,8 +129,9 @@ internal static class Trucks
         }
         if (car.Detail.Parts > 0)
         {
-            TruckGear.UnderBed(car, bed);
+            TruckGear.UnderBed(car, d.Load == "fifth" ? bed with { Front = cabBack } : bed); // tanks go under a sleeper too
             TruckGear.BehindCab(car, bed);
+            if (d.Dress is not null) BigRig.Dress(car);
         }
 
         LampPlace? lamps = null;
@@ -143,6 +144,7 @@ internal static class Trucks
             case "ladder": lamps = new FireLadder(car, bed).Build(); break;
             case "rockets": RocketRack.Build(car, bed); break;
             case "home": lamps = Motorhome.Build(car, bed); break;
+            case "fifth": lamps = BigRig.Build(car, bed, cabBack); break;
             case "slide": lamps = SlideBed.Build(car, bed); break;
             default: PlainBodies.Build(car, bed); break;
         }

@@ -50,11 +50,9 @@ internal static class Wear
         // A moulded bumper is part of the skin: without it there would be a hole.
         var gone = damage.Lost.Where(n => !(car.MouldedBumper && n.StartsWith("Bumper"))).Concat(car.Detail.Opens ? damage.Panes : []).ToHashSet();
         car.Mesh.Faces.RemoveAll(f => f.Part is { } part && gone.Contains(part));
-        CarBuild.Paint(car.Mesh.Faces.Where(f => IsLens(f.Material) && f.Part is { } part && damage.Dark.Contains(part)), Material.LensDead);
+        CarBuild.Paint(car.Mesh.Faces.Where(f => f.Material.IsLamp() && f.Part is { } part && damage.Dark.Contains(part)), Material.LensDead);
         if (damage.Flat.Count > 0) LetAirOut(car, damage.Flat);
     }
-
-    private static bool IsLens(Material m) => m is Material.LightHead or Material.LightTail or Material.LightIndicator or Material.LightReverse or Material.LightBeacon;
 
     /// <summary>The bottom of a flat tyre spreads, and that corner of the car comes down with it.</summary>
     private static void LetAirOut(CarBuild car, List<string> flat)
@@ -101,5 +99,10 @@ internal static class Wear
         foreach (string wheel in flat) car.Nodes[wheel].IsFlat = true;
         foreach (var n in car.Nodes.Values.Where(n => n.Name != "Body" && !n.StandsAlone))
             n.Pivot = n.Pivot with { Y = n.Pivot.Y - (drop.TryGetValue(n.Name, out double own) ? own : Sink(n.Pivot.X, n.Pivot.Z)) };
+
+        // People and cargo come down with the car.
+        Vec3 Sunk(Vec3 p) => p with { Y = p.Y - Sink(p.X, p.Z) };
+        for (int i = 0; i < car.Places.Count; i++) car.Places[i] = car.Places[i] with { At = Sunk(car.Places[i].At) };
+        for (int i = 0; i < car.Spaces.Count; i++) car.Spaces[i] = car.Spaces[i] with { Floor = Sunk(car.Spaces[i].Floor) };
     }
 }

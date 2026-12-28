@@ -12,7 +12,11 @@ public sealed class GlbFile
 
     /// <param name="Parent">Name of the node above it, or null for the root.</param>
     /// <param name="Position">Measured from the origin of the file, not from the parent.</param>
-    public sealed record Node(string Name, string? Parent, Vec3 Position, JsonNode? Extras, IReadOnlyList<Primitive> Primitives);
+    /// <param name="Rotation">A quaternion, or null when it isn't turned.</param>
+    public sealed record Node(string Name, string? Parent, Vec3 Position, JsonNode? Rotation, JsonNode? Extras, IReadOnlyList<Primitive> Primitives);
+
+    /// <param name="Tracks">The values of each channel, by node and what changes: "Boom rotation".</param>
+    public sealed record Animation(string Name, bool Loops, float[] Times, IReadOnlyList<(string What, float[] Values)> Tracks);
 
     private readonly JsonNode _json;
     private readonly byte[] _data;
@@ -22,7 +26,7 @@ public sealed class GlbFile
     public IReadOnlyDictionary<string, JsonNode> Materials { get; }
     public JsonNode Vehicle => _json["asset"]!["extras"]!["vehicle"]!;
     public JsonNode Recipe => _json["asset"]!["extras"]!["recipe"]!;
-    public JsonArray? Animations => _json["animations"] as JsonArray;
+    public IReadOnlyList<Animation> Animations { get; }
 
     public GlbFile(byte[] file)
     {
@@ -32,6 +36,7 @@ public sealed class GlbFile
         _data = file[(28 + length)..];
         Materials = _json["materials"]!.AsArray().ToDictionary(m => (string)m!["name"]!, m => m!);
         Nodes = ReadNodes();
+        Animations = [.. (_json["animations"]?.AsArray() ?? []).Select(a => ReadAnimation(a!))];
     }
 
     /// <summary>The two pictures of a painted material: its colour, and its lacquer, roughness and metal. Null for a material without.</summary>
@@ -58,7 +63,7 @@ public sealed class GlbFile
             var own = nodes[i]!["translation"] is JsonArray t ? new Vec3((double)t[0]!, (double)t[1]!, (double)t[2]!) : Vec3.Zero;
             return parent[i] is { } p ? Place(p) + own : own;
         }
-        return [.. nodes.Select((n, i) => new Node((string)n!["name"]!, parent[i] is { } p ? (string)nodes[p]!["name"]! : null, Place(i), n["extras"],
+        return [.. nodes.Select((n, i) => new Node((string)n!["name"]!, parent[i] is { } p ? (string)nodes[p]!["name"]! : null, Place(i), n["rotation"], n["extras"],
             n["mesh"] is { } mesh ? [.. _json["meshes"]![(int)mesh]!["primitives"]!.AsArray().Select(q => ReadPrimitive(q!))] : []))];
     }
 
@@ -67,6 +72,14 @@ public sealed class GlbFile
         float[] Vectors(string name) => p["attributes"]![name] is { } accessor ? MemoryMarshal.Cast<byte, float>(Bytes((int)accessor)).ToArray() : [];
         string material = p["material"] is { } m ? (string)_json["materials"]![(int)m]!["name"]! : "";
         return new(material, Vectors("POSITION"), Vectors("NORMAL"), Vectors("TEXCOORD_0"), [.. MemoryMarshal.Cast<byte, ushort>(Bytes((int)p["indices"]!)).ToArray().Select(i => (int)i)]);
+    }
+
+    private Animation ReadAnimation(JsonNode a)
+    {
+        float[] Values(JsonNode accessor) => MemoryMarshal.Cast<byte, float>(Bytes((int)accessor)).ToArray();
+        var samplers = a["samplers"]!.AsArray();
+        return new((string)a["name"]!, (bool)a["extras"]!["noor"]!["loop"]!, Values(samplers[0]!["input"]!),
+            [.. a["channels"]!.AsArray().Select(c => ($"{Nodes[(int)c!["target"]!["node"]!].Name} {c["target"]!["path"]}", Values(samplers[(int)c["sampler"]!]!["output"]!)))]);
     }
 
     private ReadOnlySpan<byte> Bytes(int accessor) => View((int)_json["accessors"]![accessor]!["bufferView"]!);

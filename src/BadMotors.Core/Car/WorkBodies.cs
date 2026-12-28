@@ -51,6 +51,7 @@ internal static class WorkBodies
         int segments = car.ByDetail(7, 10, 16);
         Vec3 Along(double t) => new(0, middle + (t - 0.45) * (zf - zb) * tilt, Maths.Lerp(zf, zb, t)); // the axis, from the cab to the tail
 
+        car.AddSpace(new(Body, new(0, middle - r, (zf + zb) / 2), r * 2, r * 2, zf - zb) { Kind = "tank", Exact = true, Open = false, Fill = 0.55 });
         double slant = Maths.Hypot(1, tilt);
         string drum = car.AddNode(new("Drum", Body, Along(0.5)) { Spin = new(0, tilt / slant, -1 / slant), Part = "drum" });
         (double T, double Radius)[] profile = [(0, 0.46), (0.04, 0.6), (0.24, 0.95), (0.4, 1), (0.58, 0.95), (0.94, 0.5), (1, 0.44)];

@@ -6,6 +6,7 @@ public static class CarBuilder
     public static Car Build(CarRecipe recipe)
     {
         var d = Designer.Design(recipe);
+        if (d.Shape is not null) return VehicleBuilder.Build(recipe, d);
         var car = new CarBuild(d, DetailLevel.For(d, recipe.Lod ?? 0), recipe.Include ?? new()) { Damage = Damage.Of(d, recipe.Seed ?? 0) };
 
         CutSkin(car);
@@ -15,11 +16,14 @@ public static class CarBuilder
         JobKits.Fit(car, recipe.Paint, colours);
         FitEquipment(car);
         Wear.Apply(car);
+        var coupling = d.Tow == "none" ? null : Towing.Fit(car, colours);
+        if (d.Load == "fifth" || d.Tow is not ("none" or "ball")) PaintSheet.Fit(car); // a sleeper is taller than the cab, a trailer much longer
+        TrunkSpace.Find(car);
         if (!car.Detail.Opens) CarBuild.Paint(car.Mesh.Faces.Where(f => f.Material == Material.Glass), Material.GlassDark); // far away there's nothing behind it
 
         // Only the bottom of the skin may be open: one edge per cell of the band, on both sides.
         int gaps = car.Skin.OpenEdges - 2 * car.Columns.Last + car.OpenOnPurpose;
-        return Packer.Pack(car, recipe, colours, gaps);
+        return Packer.Pack(car, recipe, colours, new(null, coupling, gaps));
     }
 
     /// <summary>Everything that's cut out of the skin or sunk into it.</summary>

@@ -38,8 +38,8 @@ public sealed partial class MainWindow : Window
 
         _session.RecipeChanged += ShowRecipe;
         _session.CarChanged += ShowCar;
-        _session.Failed += m => StatusText.Text = m;
-        View.Failed += m => StatusText.Text = m;
+        _session.Failed += m => Say(m);
+        View.Failed += m => Say(m);
 
         GroupList.SelectionChanged += (_, _) => FillShelf();
         SearchBox.TextChanged += (_, _) => FillShelf();
@@ -69,9 +69,16 @@ public sealed partial class MainWindow : Window
         ModeList.SelectionChanged += (_, _) => View.Change(v => v with { Mode = (ViewMode)ModeList.SelectedIndex });
         OpenSlider.ValueChanged += (_, e) => View.Change(v => v with { Open = (float)e.NewValue });
         CollisionBox.IsCheckedChanged += (_, _) => View.Change(v => v with { Collision = CollisionBox.IsChecked == true });
+        PeopleBox.IsCheckedChanged += (_, _) => View.Change(v => v with { People = PeopleBox.IsChecked == true });
+        CargoBox.IsCheckedChanged += (_, _) => View.Change(v => v with { Cargo = CargoBox.IsChecked == true });
+        Machinery.Moved += (pose, floating) => View.Change(v => v with { Pose = pose, Floating = floating });
+        ParkButton.Click += async (_, _) => await Park();
+        Many.Garage = () => _garage;
+        Many.Finished += (message, folder) => Say(message, "Show in folder", folder is null ? null : () => _ = Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder)));
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
 
         _session.Start();
+        OpenGarage();
         if (file is not null) Load(file);
     }
 
@@ -87,7 +94,8 @@ public sealed partial class MainWindow : Window
             case Key.R when e.KeyModifiers.HasFlag(KeyModifiers.Shift): _session.Surprise(); break;
             case Key.R: _session.Shuffle(); break;
             case Key.O: await OpenRecipe(); break;
-            case Key.S: await SaveRecipe(); break;
+            case Key.S when e.KeyModifiers.HasFlag(KeyModifiers.Shift): await SaveRecipe(); break;
+            case Key.S: await Park(); break;
             case Key.E: await Export(); break;
             default: e.Handled = false; break;
         }
@@ -95,19 +103,13 @@ public sealed partial class MainWindow : Window
 
     private void BuildStarts()
     {
-        foreach (var type in CarType.All.Where(t => t.IsReady))
+        foreach (var type in CarType.All)
         {
-            var content = new StackPanel();
-            var picture = new Uri($"avares://BadMotors/Assets/{type.Id}.png");
-            if (AssetLoader.Exists(picture)) content.Children.Add(new AvaloniaImage { Source = new Bitmap(AssetLoader.Open(picture)), Height = 58 });
-            content.Children.Add(new TextBlock { Text = type.Label, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 1), TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
-            var tile = new Button { Classes = { "tile" }, Content = content };
-            ToolTip.SetTip(tile, type.Label);
-            AutomationProperties.SetName(tile, type.Label);
+            var tile = Tile(type.Label, PictureOf(type.Id));
             tile.Click += (_, _) => _session.StartFrom(type);
             _starts.Add((tile, type));
         }
-        GroupList.ItemsSource = _starts.Select(s => s.Type.Group!).Distinct().Append(AllGroups).ToList();
+        GroupList.ItemsSource = _starts.Select(s => s.Type.Group!).Distinct().Append(AllGroups).Append(MyGarage).ToList();
     }
 
     /// <summary>Shows one group, or whatever the search finds in all of them.</summary>
@@ -119,8 +121,11 @@ public sealed partial class MainWindow : Window
             ? words.All(w => $"{t.Label} {t.Group} {t.Id}".Contains(w, StringComparison.OrdinalIgnoreCase))
             : group == AllGroups || t.Group == group;
         Starts.Children.Clear();
-        foreach (var (tile, type) in _starts) if (Shown(type)) Starts.Children.Add(tile);
+        bool inGarage = group == MyGarage && words.Length == 0;
+        if (inGarage) foreach (var car in _garage) Starts.Children.Add(GarageTile(car));
+        else foreach (var (tile, type) in _starts) if (Shown(type)) Starts.Children.Add(tile);
         NothingFound.IsVisible = Starts.Children.Count == 0;
+        NothingFound.Text = inGarage ? "Nothing saved yet. Save to garage keeps the vehicle on screen here." : "No vehicle is called that.";
         Shelf.Offset = default;
     }
 
@@ -137,6 +142,7 @@ public sealed partial class MainWindow : Window
     private void ShowRecipe()
     {
         var recipe = _session.Recipe;
+        Say("");
         _updating = true;
         SeedBox.Value = recipe.Seed ?? 0;
         LevelList.SelectedIndex = recipe.Lod ?? 0;
@@ -144,29 +150,35 @@ public sealed partial class MainWindow : Window
         JobList.SelectedIndex = Array.FindIndex(CarJob.All, j => j.Id == (recipe.Purpose ?? "civilian"));
         _updating = false;
         (UndoButton.IsEnabled, RedoButton.IsEnabled) = (_session.CanUndo, _session.CanRedo);
+        JobList.IsEnabled = CarType.Get(recipe.Type).Shape is null; // a wagon has no job
         OpenSlider.IsEnabled = (recipe.Lod ?? 0) == 0; // further away there's nothing behind the doors
         if (!OpenSlider.IsEnabled) OpenSlider.Value = 0;
         foreach (var (tile, type) in _starts) tile.Classes.Set("chosen", type.Id == recipe.Type);
+        Many.Show(recipe);
         if (_shownType == recipe.Type) return;
         _shownType = recipe.Type;
-        if (GroupList.SelectedItem as string != AllGroups) GroupList.SelectedItem = CarType.Get(recipe.Type).Group; // the shelf follows the car, however it got on screen
+        if (GroupList.SelectedItem as string is not (AllGroups or MyGarage)) GroupList.SelectedItem = CarType.Get(recipe.Type).Group; // the shelf follows the car, however it got on screen
     }
 
     private void ShowCar()
     {
         var car = _session.Car!;
+        Machinery.Show(car);
         View.Show(Model.Of(car, _session.Paint));
-        StatusText.Text = car.OpenEdges == 0 ? "" : $"The body gapes at {car.OpenEdges} edges. Please keep this recipe, it's a bug.";
+        (PeopleBox.IsEnabled, CargoBox.IsEnabled) = (car.Places.Count > 0, car.Spaces.Count > 0);
+        if (car.OpenEdges > 0) Say($"The body gapes at {car.OpenEdges} edges. Please keep this recipe, it's a bug.");
         Facts.Children.Clear();
         Facts.RowDefinitions.Clear();
         var size = car.Max - car.Min;
         Fact("Triangles", car.Triangles.ToString());
         Fact("Draw calls", $"{car.DrawCalls}, in {car.Parts.Count} parts");
         Fact("Length", $"{size.Z:F2} m");
-        Fact("Width", $"{size.X:F2} m with mirrors");
+        Fact("Width", $"{size.X:F2} m" + (car.Parts.Any(p => p.Node.Name.StartsWith("Mirror")) ? " with mirrors" : ""));
         Fact("Height", $"{size.Y:F2} m");
         Fact("Mass", $"about {car.Mass:F0} kg");
-        Fact("Drive", car.Drive switch { "front" => "front wheels", "rear" => "rear wheels", _ => "all wheels" });
+        if (car.Places.Count > 0) Fact("Places", car.Places.Count.ToString());
+        if (car.Spaces.Count > 0) Fact("Cargo", $"{car.Spaces.Sum(s => s.Volume):F1} m³");
+        if (car.Data is null or { Drive: not null }) Fact("Drive", car.Drive switch { "front" => "front wheels", "rear" => "rear wheels", "middle" => "middle axle", _ => "all wheels" });
     }
 
     private void Fact(string name, string value)
@@ -198,7 +210,7 @@ public sealed partial class MainWindow : Window
             PictureGallery.LoadBeside(path, recipe); // if it isn't there, the paint panel says so
             _session.Open(recipe);
         }
-        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException) { StatusText.Text = e.Message; }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException) { Say(e.Message); }
     }
 
     private Task SaveRecipe() => Save("Save recipe", ".motor.json", RecipeFiles, (recipe, path) =>
@@ -218,8 +230,8 @@ public sealed partial class MainWindow : Window
         {
             byte[] bytes = await Task.Run(() => write(recipe, path));
             await File.WriteAllBytesAsync(path, bytes);
-            StatusText.Text = $"Saved {Path.GetFileName(path)}, {bytes.Length / 1024} kB";
+            Say($"Saved {Path.GetFileName(path)}, {bytes.Length / 1024} kB");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { StatusText.Text = e.Message; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say(e.Message); }
     }
 }

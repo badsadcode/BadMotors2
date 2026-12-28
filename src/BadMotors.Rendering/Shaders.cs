@@ -72,13 +72,19 @@ internal static class Shaders
 
     public const string Depth = "void main() {}";
 
-    /// <summary>A soft grey ground that only shows shadows.</summary>
+    /// <summary>A soft grey ground that only shows shadows, or water that lets the hull shine through.</summary>
     public const string Ground = Common + """
 
-        uniform vec3 uBackground; uniform vec3 uCentre; uniform float uReach;
+        uniform vec3 uBackground; uniform vec3 uCentre; uniform float uReach; uniform bool uWater;
         void main() {
             vec3 base = pow(uBackground, vec3(2.2));
             float lit = shadow(vWorld, vec3(0.0, 1.0, 0.0)), fade = 1.0 - smoothstep(0.4, 1.0, distance(vWorld, uCentre) / uReach);
+            if (uWater) {
+                float edge = pow(1.0 - max(normalize(uEye - vWorld).y, 0.0), 4.0);
+                vec3 water = mix(vec3(0.02, 0.075, 0.095), vec3(0.22, 0.28, 0.32), edge) * mix(0.55, 1.0, lit);
+                oColor = vec4(pow(mix(base, water, fade), vec3(1.0 / 2.2)), mix(0.78, 1.0, edge));
+                return;
+            }
             oColor = vec4(pow(base * mix(1.0, mix(0.3, 1.0, lit), fade), vec3(1.0 / 2.2)), 1.0);
         }
         """;

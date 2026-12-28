@@ -19,9 +19,9 @@ public class RecipeTests
     }
 
     [Theory]
-    [InlineData("""{"type":"tank"}""")]
+    [InlineData("""{"type":"unicycle"}""")]
     [InlineData("""{"type":"sedan","era":"1880s"}""")]
-    [InlineData("""{"type":"eighteen","era":"80s"}""")]
+    [InlineData("""{"type":"sedan","era":"80s","set":{"wheels":3}}""")]
     [InlineData("""{"type":"sedan","era":"80s","set":{"lenght":4.8}}""")]
     [InlineData("""{"type":"sedan","era":"80s","set":{"lamps":"candles"}}""")]
     [InlineData("""{"type":""")]
@@ -37,7 +37,7 @@ public class RecipeTests
     [Fact]
     public void App_can_show_every_option_of_every_type_and_era()
     {
-        foreach (var type in CarType.All.Where(t => t.IsReady))
+        foreach (var type in CarType.All)
             foreach (var era in CarEra.All)
             {
                 string car = $"{type.Id}, {era.Id}: ";
@@ -50,7 +50,7 @@ public class RecipeTests
     [Fact]
     public void Every_type_can_be_built_and_has_no_gaps()
     {
-        foreach (var type in CarType.All.Where(t => t.IsReady))
+        foreach (var type in CarType.All)
             Assert.True(CarBuilder.Build(new CarRecipe { Type = type.Id, Era = type.Home ?? "80s", Seed = 9, Lod = 1 }).OpenEdges == 0, type.Id);
     }
 

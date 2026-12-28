@@ -10,10 +10,12 @@
           <Button x:Name="UndoButton" Content="Undo" ToolTip.Tip="Ctrl+Z" />
           <Button x:Name="RedoButton" Content="Redo" ToolTip.Tip="Ctrl+Y" />
           <TextBlock x:Name="StatusText" Classes="muted" VerticalAlignment="Center" Margin="8,0" TextTrimming="CharacterEllipsis" />
+          <Button x:Name="OfferButton" IsVisible="False" />
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
           <Button x:Name="OpenButton" Content="Open recipe" ToolTip.Tip="Ctrl+O" />
-          <Button x:Name="SaveButton" Content="Save recipe" ToolTip.Tip="Ctrl+S" />
+          <Button x:Name="SaveButton" Content="Save recipe" ToolTip.Tip="As a file, wherever you like. Ctrl+Shift+S" />
+          <Button x:Name="ParkButton" Content="Save to garage" ToolTip.Tip="Keeps it on the shelf under My garage. Ctrl+S" />
           <Button x:Name="ExportButton" Classes="primary" Content="Export GLB" ToolTip.Tip="The level of detail that's shown. Ctrl+E" />
         </StackPanel>
       </Grid>
@@ -78,12 +80,13 @@
             <TextBlock x:Name="OpenLabel" Grid.Row="2" Text="Open doors" VerticalAlignment="Center" />
             <Slider x:Name="OpenSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="1" AutomationProperties.Name="Open doors" />
           </Grid>
+          <CheckBox x:Name="PeopleBox" Content="People" ToolTip.Tip="Who sits where, and where they get out. Orange drives" />
+          <CheckBox x:Name="CargoBox" Content="Cargo spaces" />
           <CheckBox x:Name="CollisionBox" Content="Collision shape" />
-          <TextBlock Classes="group" Text="This car" />
+          <app:MachineryPanel x:Name="Machinery" />
+          <TextBlock Classes="group" Text="This vehicle" />
           <Grid x:Name="Facts" ColumnDefinitions="90,*" />
-          <TextBlock Classes="group" Text="Not here yet" />
-          <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="All cars and trucks are here. Next come seats, cargo spaces and moving parts, then trailers and big rigs, buses, machines, aircraft and boats. Use the old BadMotors for those." />
+          <app:BatchPanel x:Name="Many" />
         </StackPanel>
       </ScrollViewer>
     </Border>

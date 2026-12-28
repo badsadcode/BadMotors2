@@ -1,4 +1,5 @@
 using System.Numerics;
+using BadMotors.Core;
 using Silk.NET.OpenGL;
 
 namespace BadMotors.Rendering;
@@ -7,6 +8,8 @@ namespace BadMotors.Rendering;
 public sealed unsafe class CarRenderer : IDisposable
 {
     private const int ShadowSize = 2048;
+    /// <summary>From the middle of the ground to its edge, in metres. It grows under something large.</summary>
+    private const float GroundSize = 60;
     private static readonly Vector3 Sun = Vector3.Normalize(new Vector3(0.45f, 0.85f, 0.5f));
 
     /// <summary>Buffers of one mesh, for drawing it as triangles and as lines.</summary>
@@ -50,7 +53,7 @@ public sealed unsafe class CarRenderer : IDisposable
         _gl.ReadBuffer(ReadBufferMode.None);
         CheckTarget();
 
-        _ground = Create([-60, 0, 60, 60, 0, 60, 60, 0, -60, -60, 0, -60], [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], [], [0, 1, 2, 0, 2, 3]);
+        _ground = Create([-GroundSize, 0, GroundSize, GroundSize, 0, GroundSize, GroundSize, 0, -GroundSize, -GroundSize, 0, -GroundSize], [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], [], [0, 1, 2, 0, 2, 3]);
     }
 
     /// <summary>What to draw from now on.</summary>
@@ -65,14 +68,23 @@ public sealed unsafe class CarRenderer : IDisposable
     {
         // Everything is uploaded first, because that changes the bindings.
         var draws = new List<Draw>();
+        var cargo = new List<Draw>();
         if (_model is { } model)
-            foreach (var part in model.Parts)
+        {
+            void Add(List<Draw> to, IEnumerable<ModelPart> parts)
             {
-                var place = model.Place(part, v.Open);
-                foreach (var mesh in part.Meshes) draws.Add(new(Upload(mesh), mesh.Surface, mesh.Texture is { } paint ? Upload(paint) : null, place));
+                foreach (var part in parts)
+                {
+                    var place = model.Place(part, v.Open, v.Pose) * v.Drift;
+                    foreach (var mesh in part.Meshes) to.Add(new(Upload(mesh), mesh.Surface, mesh.Texture is { } paint ? Upload(paint) : null, place));
+                }
             }
+            Add(draws, model.Parts);
+            if (v.People) Add(draws, model.People);
+            if (v.Cargo) Add(cargo, model.Cargo);
+        }
         var hull = v.Collision && _model?.Hull is { } h ? Upload(h) : null;
-        var (min, max) = _model is null ? (-Vector3.One, Vector3.One) : (_model.Min, _model.Max);
+        var (min, max) = _model is null ? (-Vector3.One, Vector3.One) : v.Pose is null ? (_model.Min, _model.Max) : _model.Bounds(0, v.Pose);
         var centre = (min + max) / 2;
         float reach = Vector3.Distance(min, max) / 2 * (1.3f + v.Open * 0.4f);
         EnsureTarget(v.Width, v.Height);
@@ -87,18 +99,24 @@ public sealed unsafe class CarRenderer : IDisposable
         _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
         _gl.ActiveTexture(TextureUnit.Texture0);
         _gl.BindTexture(TextureTarget.Texture2D, _shadowMap);
-        if (v.Mode != ViewMode.Triangles)
-        {
-            Use(_plane);
-            Set(_plane, "uBackground", v.Background);
-            Set(_plane, "uCentre", centre with { Y = 0 });
-            Set(_plane, "uReach", reach * 3);
-            Set(_plane, "uModel", Matrix4x4.CreateTranslation(0, -0.001f, 0));
-            Elements(_ground.Triangles, PrimitiveType.Triangles, _ground.Count);
-        }
+        bool water = _model?.OnWater == true, ground = v.Mode != ViewMode.Triangles;
+        if (ground && !water) DrawGround();
         Use(_car);
         DrawCar(draws, v.Mode);
-        if (hull is not null) DrawLines(hull, Matrix4x4.Identity, new(0.35f, 0.85f, 0.55f));
+        if (ground && water) // over the hull, which shines through
+        {
+            Blend(true);
+            DrawGround();
+            Blend(false);
+            Use(_car);
+        }
+        if (cargo.Count > 0) // shines through the body
+        {
+            _gl.Disable(EnableCap.DepthTest);
+            DrawCar(cargo, ViewMode.Shaded);
+            _gl.Enable(EnableCap.DepthTest);
+        }
+        if (hull is not null) DrawLines(hull, v.Drift, new(0.35f, 0.85f, 0.55f));
 
         _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msaa);
         _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, v.Framebuffer);
@@ -109,6 +127,17 @@ public sealed unsafe class CarRenderer : IDisposable
         var error = _gl.GetError();
         if (error != GLEnum.NoError) throw new InvalidOperationException($"OpenGL error {error} while drawing.");
         return new(draws.Sum(d => d.Mesh.Count / 3), draws.Count);
+
+        void DrawGround()
+        {
+            Use(_plane);
+            Set(_plane, "uBackground", v.Background);
+            Set(_plane, "uCentre", centre with { Y = 0 });
+            Set(_plane, "uReach", reach * 3);
+            Set(_plane, "uWater", water ? 1 : 0);
+            Set(_plane, "uModel", Matrix4x4.CreateScale(MathF.Max(1, (reach * 3 + centre.Length()) / GroundSize)) * Matrix4x4.CreateTranslation(0, -0.001f, 0));
+            Elements(_ground.Triangles, PrimitiveType.Triangles, _ground.Count);
+        }
 
         void Use(uint program)
         {
@@ -122,6 +151,26 @@ public sealed unsafe class CarRenderer : IDisposable
             Set(program, "uPaint", 1);
             Set(program, "uFinish", 2);
         }
+    }
+
+    /// <summary>The same as a picture of its own.</summary>
+    public Image Photograph(Model model, View view)
+    {
+        Show(model);
+        uint width = (uint)view.Width, height = (uint)view.Height, colour = _gl.GenRenderbuffer(), frame = _gl.GenFramebuffer();
+        _gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, colour);
+        _gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer, InternalFormat.Rgba8, width, height);
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, frame);
+        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, RenderbufferTarget.Renderbuffer, colour);
+        Render(view with { Framebuffer = frame });
+        var raw = new byte[width * height * 4];
+        fixed (byte* p = raw) _gl.ReadPixels(0, 0, width, height, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+        _gl.DeleteFramebuffer(frame);
+        _gl.DeleteRenderbuffer(colour);
+        // GL starts at the bottom.
+        var picture = new Image((int)width, (int)height);
+        for (int y = 0; y < height; y++) Array.Copy(raw, (height - 1 - y) * width * 4, picture.Pixels, y * width * 4, width * 4);
+        return picture;
     }
 
     private void DrawShadows(List<Draw> draws, Matrix4x4 light)
@@ -153,15 +202,9 @@ public sealed unsafe class CarRenderer : IDisposable
         Set(_car, "uMode", mode == ViewMode.Shape ? 2 : 0);
         foreach (var draw in draws.Where(d => d.Surface.Opacity >= 1)) Solid(draw);
         // Glass goes last, over everything behind it.
-        if (mode == ViewMode.Shaded)
-        {
-            _gl.Enable(EnableCap.Blend);
-            _gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.Zero, BlendingFactor.One);
-            _gl.DepthMask(false);
-        }
+        if (mode == ViewMode.Shaded) Blend(true);
         foreach (var draw in draws.Where(d => d.Surface.Opacity < 1)) Solid(draw);
-        _gl.Disable(EnableCap.Blend);
-        _gl.DepthMask(true);
+        Blend(false);
 
         void Solid(Draw draw)
         {
@@ -180,6 +223,14 @@ public sealed unsafe class CarRenderer : IDisposable
             }
             Elements(draw.Mesh.Triangles, PrimitiveType.Triangles, draw.Mesh.Count);
         }
+    }
+
+    /// <summary>For glass and water: they mix with what's behind them, and don't hide each other.</summary>
+    private void Blend(bool on)
+    {
+        if (on) _gl.Enable(EnableCap.Blend); else _gl.Disable(EnableCap.Blend);
+        _gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.Zero, BlendingFactor.One);
+        _gl.DepthMask(!on);
     }
 
     private void DrawLines(Gpu mesh, Matrix4x4 place, Vector3 colour)

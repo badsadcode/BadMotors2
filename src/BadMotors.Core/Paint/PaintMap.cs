@@ -21,7 +21,7 @@ internal sealed class PaintMap
 
     public static readonly Material[] Painted = [Material.Paint, Material.Paint2];
     /// <summary>Parts that aren't painted from the template: they turn, stand free of the body or lie inside it.</summary>
-    private static readonly string[] LeftOut = ["Wheel", "Axle", "Kit_Cage", "Kit_Ram", "Kit_Spikes", "Kit_Aerials", "Kit_ScreenGuard", "Kit_Pipes", "Seat", "Engine", "Battery", "SteeringW"];
+    private static readonly string[] LeftOut = ["Wheel", "Axle", "Kit_Cage", "Kit_Ram", "Kit_Spikes", "Kit_Aerials", "Kit_ScreenGuard", "Kit_Pipes", "Bogie", "Coupler", "Seat", "Engine", "Battery", "SteeringW"];
 
     public readonly int Width, Height;
     /// <summary>The outermost thing at every texel: how far out it is, what it is (0 nothing, 1 something without paint, 2 and up the painted materials), and its part.</summary>
@@ -52,7 +52,7 @@ internal sealed class PaintMap
     }
 
     /// <summary>Lamps are left out too: a sign may reach over them.</summary>
-    private static bool IsInside(Material m) => m is Material.Interior or Material.Lining or Material.Underbody or Material.LightHead or Material.LightTail or Material.LightIndicator or Material.LightReverse or Material.LightBeacon;
+    private static bool IsInside(Material m) => m is Material.Interior or Material.Lining or Material.Underbody || m.IsLamp();
 
     public static Area AreaAt(double u, double v) => v switch
     {

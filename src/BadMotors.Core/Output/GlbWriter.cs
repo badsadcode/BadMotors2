@@ -20,13 +20,16 @@ public sealed class GlbWriter
     private readonly MemoryStream _data = new();
     private readonly CarPaint? _paint;
     private readonly JsonArray _textures = [], _images = [];
-    private readonly JsonArray _views = [], _accessors = [], _materials = [], _meshes = [], _nodes = [];
+    private readonly JsonArray _views = [], _accessors = [], _materials = [], _meshes = [], _nodes = [], _animations = [];
     private readonly Dictionary<Material, int> _materialIndex = [];
 
-    private GlbWriter(Car car) => (_car, _paint) = (car, CarPaint.Of(car));
+    private GlbWriter(Car car, CarPaint? paint) => (_car, _paint) = (car, paint);
 
     /// <param name="name">Name of the root node. Usually the name of the file.</param>
-    public static byte[] Write(Car car, string name) => new GlbWriter(car).Write(name);
+    public static byte[] Write(Car car, string name) => new GlbWriter(car, CarPaint.Of(car)).Write(name);
+
+    /// <summary>What a game needs to know about the vehicle as a whole: the same as in `asset.extras.vehicle`.</summary>
+    public static JsonObject Describe(Car car) => new GlbWriter(car, null).VehicleData();
 
     /// <summary>A name that says what's in the file, such as sedan_80s_0.</summary>
     public static string DefaultName(CarRecipe recipe) => $"{recipe.Type}_{recipe.Era}_{(recipe.Seed ?? 0).ToString(CultureInfo.InvariantCulture)}";
@@ -35,7 +38,10 @@ public sealed class GlbWriter
     {
         var index = new Dictionary<string, int>();
         foreach (var part in _car.Parts) AddPart(part, index);
+        foreach (var place in _car.Places) AddMarker(place.Name, place.Parent, place.Position, Extras(place), index, place.Turn);
+        foreach (var space in _car.Spaces) AddMarker(space.Name, space.Parent, space.Position, Extras(space), index);
         if ((_car.Recipe.Lod ?? 0) == 0) AddCollision(index["Body"]);
+        AddAnimations(index);
         _nodes.Add(new JsonObject { ["name"] = name, ["children"] = new JsonArray(index["Body"]) });
 
         var json = new JsonObject
@@ -47,9 +53,11 @@ public sealed class GlbWriter
             },
             ["extensionsUsed"] = new JsonArray("KHR_materials_clearcoat"),
             ["scene"] = 0, ["scenes"] = new JsonArray(new JsonObject { ["nodes"] = new JsonArray(_nodes.Count - 1) }),
-            ["nodes"] = _nodes, ["meshes"] = _meshes, ["materials"] = _materials, ["accessors"] = _accessors, ["bufferViews"] = _views,
+            ["nodes"] = _nodes, ["meshes"] = _meshes, ["materials"] = _materials,
+            ["accessors"] = _accessors, ["bufferViews"] = _views,
             ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = _data.Length }),
         };
+        if (_animations.Count > 0) json["animations"] = _animations;
         if (_images.Count > 0)
         {
             const int linear = 9729, smoothFromAfar = 9987, noRepeat = 33071;
@@ -98,6 +106,70 @@ public sealed class GlbWriter
         _nodes.Add(node);
     }
 
+    /// <summary>A node without a shape: somebody's place, or room for cargo.</summary>
+    /// <param name="turn">Radians about Y.</param>
+    private void AddMarker(string name, string parent, Vec3 position, JsonObject extras, Dictionary<string, int> index, double turn = 0)
+    {
+        var node = new JsonObject { ["name"] = name, ["translation"] = Triple(position - _car.Parts.First(p => p.Node.Name == parent).Node.Pivot) };
+        if (turn != 0) node["rotation"] = new JsonArray(0, Maths.Fixed(Math.Sin(turn / 2), 6), 0, Maths.Fixed(Math.Cos(turn / 2), 6));
+        node["extras"] = new JsonObject { ["noor"] = extras };
+        AddChild(index[parent], _nodes.Count);
+        _nodes.Add(node);
+    }
+
+    private static JsonArray Names(IEnumerable<string> names) => new([.. names.Select(n => JsonValue.Create(n))]);
+
+    private static JsonObject Extras(Place p)
+    {
+        var x = new JsonObject { ["part"] = "place", ["marker"] = "seat", ["role"] = p.Role, ["pose"] = p.Pose };
+        if (p.Door is not null) x["door"] = p.Door;
+        x["exit"] = Triple(p.Exit);
+        if (p.Controls.Count > 0) x["controls"] = Names(p.Controls);
+        return x;
+    }
+
+    private static JsonObject Extras(CargoSpace s)
+    {
+        var x = new JsonObject { ["part"] = "cargo space", ["marker"] = "cargo", ["kind"] = s.Kind, ["size"] = Triple(s.Size), ["volume"] = s.Volume };
+        if (s.Open) x["open"] = true;
+        if (s.Doors.Count > 0) x["doors"] = Names(s.Doors);
+        return x;
+    }
+
+    private static JsonObject Describe(Control c)
+    {
+        var nodes = new JsonObject();
+        foreach (var p in c.Parts) nodes[p.Node] = c.Kind == ControlKind.Spin ? p.High : new JsonArray(p.Low, p.High);
+        var x = new JsonObject { ["id"] = c.Id, ["use"] = c.Use, ["kind"] = c.Kind.ToString().ToLowerInvariant(), ["nodes"] = nodes };
+        if (c.TurnsFreely) x["free"] = true;
+        if (c.Kind != ControlKind.Spin) x["range"] = new JsonArray(c.FromBothSides ? -1 : 0, 1);
+        if (c.By.Count > 0) x["by"] = Names(c.By);
+        if (c.At is { } at) x["at"] = Triple(at);
+        return x;
+    }
+
+    private void AddAnimations(Dictionary<string, int> index)
+    {
+        foreach (var a in Animation.Of(_car))
+        {
+            int times = AddNumbers(a.Times, "SCALAR", 1, null, bounds: true);
+            JsonArray samplers = [], channels = [];
+            void Track(string node, string path, float[]? values, string type, int size)
+            {
+                if (values is null) return;
+                samplers.Add(new JsonObject { ["input"] = times, ["output"] = AddNumbers(values, type, size, null) });
+                channels.Add(new JsonObject { ["sampler"] = samplers.Count - 1, ["target"] = new JsonObject { ["node"] = index[node], ["path"] = path } });
+            }
+            foreach (var t in a.Tracks)
+            {
+                Track(t.Node, "rotation", t.Rotations, "VEC4", 4);
+                Track(t.Node, "translation", t.Translations, "VEC3", 3);
+                Track(t.Node, "scale", t.Scales, "VEC3", 3);
+            }
+            _animations.Add(new JsonObject { ["name"] = a.Name, ["samplers"] = samplers, ["channels"] = channels, ["extras"] = new JsonObject { ["noor"] = new JsonObject { ["loop"] = a.Loops } } });
+        }
+    }
+
     private void AddChild(int parent, int child)
     {
         var node = _nodes[parent]!.AsObject();
@@ -143,6 +215,20 @@ public sealed class GlbWriter
             x["marker"] = "aim";
             x["at"] = n.Aim;
         }
+        if (n.Hangs) x["marker"] = "hang";
+        if (n.Reaches is not null)
+        {
+            x["marker"] = "stretch";
+            x["at"] = n.Reaches;
+        }
+        if (n.Track is { } track) x["track"] = new JsonObject { ["length"] = track.Length, ["links"] = track.Links, ["radius"] = track.Radius, ["width"] = track.Width };
+        if (n.Bend is { } bend)
+        {
+            x["marker"] = "bend";
+            x["axis"] = Triple(bend.Axis);
+            x["share"] = bend.Share;
+            x["max"] = bend.Max;
+        }
         if (n.Wheel is { } wheel)
         {
             x["marker"] = "vehicle.wheel";
@@ -153,6 +239,11 @@ public sealed class GlbWriter
             x["axle"] = wheel.Axle;
             x["steer"] = wheel.Steer;
             if (n.IsFlat) x["flat"] = true;
+        }
+        if (n.Couples is not null)
+        {
+            x["marker"] = "coupling";
+            x["couples"] = n.Couples;
         }
         if (n.Light is not null)
         {
@@ -177,9 +268,52 @@ public sealed class GlbWriter
 
     private JsonObject VehicleData()
     {
+        var data = _car.Data is { } own ? Describe(own) : DescribeCar();
+        if ((_car.Offers ?? _car.Coupling) is { } coupling) data["coupling"] = new JsonObject { ["type"] = coupling.Type, ["at"] = Triple(coupling.At) };
+        if (_car.Places.Count > 0) data["seats"] = _car.Places.Count;
+        if (_car.Spaces.Count > 0) data["spaces"] = _car.Spaces.Count;
+        if (_car.Controls.Count > 0) data["controls"] = new JsonArray([.. _car.Controls.Select(Describe)]);
+        return data;
+    }
+
+    private string[] Joints => [.. _car.Parts.Where(p => p.Node.Joint is not null).Select(p => p.Node.Name)]; // what moves on its own, in the order it hangs together
+
+    private JsonObject Describe(VehicleData v)
+    {
         var d = _car.Design;
+        var data = new JsonObject
+        {
+            ["v"] = 1, ["class"] = d.Type, ["on"] = v.On, ["mass"] = v.Mass,
+            ["size"] = new JsonArray(Maths.Fixed(d.Width, 3), Maths.Fixed(d.Height, 3), Maths.Fixed(d.Length, 3)),
+            ["note"] = "mass is an estimate from size; tune per game",
+        };
+        if (v.ListsJoints) data["joints"] = Names(Joints);
+        if (v.Axles is { } axles) data["axles"] = axles;
+        if (v.CouplerHeight is { } hook) data["coupler_height"] = hook;
+        if (v.Drive is not null) data["drive"] = v.Drive;
+        if (v.Power is not null) data["power"] = v.Power;
+        if (v.Joint is { } joint) data["joint"] = new JsonObject { ["at"] = Triple(joint.At), ["axis"] = Triple(Vec3.Up), ["max"] = joint.Max };
+        if (v.Gauge is { } gauge) data["gauge"] = gauge;
+        if (v.Wheelbase is { } wheelbase) data["wheelbase"] = Maths.Fixed(wheelbase, 3);
+        if (v.Draught is { } draught) data["draught"] = draught;
+        if (v.Dive is { } dive) data["dive"] = dive;
+        if (v.Float is { } height) data["float"] = height;
+        if (v.Heel is { } heel) data["heel"] = heel;
+        if (v.Hold is { } deck)
+        {
+            var hold = new JsonObject { ["floor"] = deck.Floor, ["width"] = deck.Width, ["front"] = deck.Front, ["rear"] = deck.Rear };
+            if (deck.Height is { } clear) hold["height"] = clear;
+            if (deck.Upper is { } upper) hold["upper"] = upper;
+            data["hold"] = hold;
+        }
+        return data;
+    }
+
+    private JsonObject DescribeCar()
+    {
+        var d = _car.Design;
+        string[] joints = Joints;
         string drive = _car.Drive;
-        string[] joints = [.. _car.Parts.Where(p => p.Node.Joint is not null).Select(p => p.Node.Name)]; // what moves on its own, in the order it hangs together
         double heavy = d.RearEngine ? 0.58 : drive == "front" ? 0.42 : 0.47; // share of the wheelbase between the front axle and the centre of mass
         var data = new JsonObject
         {
@@ -190,7 +324,7 @@ public sealed class GlbWriter
             ["size"] = new JsonArray(Maths.Fixed(_car.FullWidth, 3), Maths.Fixed(d.Height + d.Lift, 3), Maths.Fixed(d.Length, 3)),
             ["note"] = "mass and centre of mass are estimates from size; tune per game",
         };
-        if (joints.Length > 0) data["joints"] = new JsonArray([.. joints.Select(j => JsonValue.Create(j))]);
+        if (joints.Length > 0) data["joints"] = Names(joints);
         return data;
     }
 
@@ -257,9 +391,12 @@ public sealed class GlbWriter
 
     private int AddIndices(ushort[] indices) => AddAccessor(new() { ["bufferView"] = AddView(MemoryMarshal.AsBytes<ushort>(indices), IndexBuffer), ["componentType"] = UnsignedShort, ["count"] = indices.Length, ["type"] = "SCALAR" });
 
-    private int AddVectors(float[] values, int size, bool bounds = false)
+    private int AddVectors(float[] values, int size, bool bounds = false) => AddNumbers(values, "VEC" + size, size, VertexBuffer, bounds);
+
+    /// <param name="target">What the graphics card uses it for, or nothing for an animation.</param>
+    private int AddNumbers(float[] values, string type, int size, int? target, bool bounds = false)
     {
-        var accessor = new JsonObject { ["bufferView"] = AddView(MemoryMarshal.AsBytes<float>(values), VertexBuffer), ["componentType"] = Float, ["count"] = values.Length / size, ["type"] = "VEC" + size };
+        var accessor = new JsonObject { ["bufferView"] = AddView(MemoryMarshal.AsBytes<float>(values), target), ["componentType"] = Float, ["count"] = values.Length / size, ["type"] = type };
         if (bounds)
         {
             // As doubles, because a float written with few digits may round to just inside the shape.
@@ -276,7 +413,7 @@ public sealed class GlbWriter
         return _accessors.Count - 1;
     }
 
-    /// <param name="target">What the graphics card uses it for, or nothing for a picture.</param>
+    /// <param name="target">What the graphics card uses it for, or nothing for a picture or an animation.</param>
     private int AddView(ReadOnlySpan<byte> bytes, int? target = null)
     {
         var view = new JsonObject { ["buffer"] = 0, ["byteOffset"] = _data.Length, ["byteLength"] = bytes.Length };

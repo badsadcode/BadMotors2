@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using BadMotors.Core;
+using Control = Avalonia.Controls.Control;
 
 namespace BadMotors.App;
 
@@ -22,7 +23,7 @@ public sealed class ParameterPanel : StackPanel
     public void Bind(EditorSession session)
     {
         _session = session;
-        foreach (string group in new[] { "Overall", "Front", "Cabin", "Sides", "Rear", "Truck", "Wheels", "Paint", "Wasteland" }) Children.Add(Group(group));
+        foreach (string group in new[] { "Overall", "Proportions", "Sci-fi", "Front", "Cabin", "Sides", "Rear", "Truck", "Wheels", "Paint", "Wasteland" }) Children.Add(Group(group));
         session.RecipeChanged += Refresh;
     }
 

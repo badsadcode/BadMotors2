@@ -83,7 +83,7 @@ public static class PaintingSheet
     /// <summary>A point as seen from one side: across and up as shares of the view, and how near it is.</summary>
     private static (double U, double V, double Depth) See(PaintMap.Area view, Vec3 p, PaintSheet sheet, double lift)
     {
-        double along = p.Z / sheet.Length, up = (p.Y - lift) / sheet.Height, across = p.X / sheet.Width;
+        double along = (p.Z - sheet.Middle) / sheet.Length, up = (p.Y - sheet.Low - lift) / sheet.Height, across = p.X / sheet.Width;
         return view switch
         {
             PaintMap.Area.Left => (0.5 - along, up, p.X),

@@ -1,7 +1,7 @@
 namespace BadMotors.Core;
 
 /// <summary>A corrugated steel box, hollow, with two doors at the back. `z` is its middle and `y` its underside.</summary>
-internal sealed class Container(CarBuild car, string parent, string name, double z, double y, double width, double height, double length)
+internal sealed class Container(Workshop car, string parent, string name, double z, double y, double width, double height, double length)
 {
     private const double Post = 0.1;
     private readonly double _back = z - length / 2, _front = z + length / 2, _half = width / 2, _top = y + height;
@@ -10,18 +10,20 @@ internal sealed class Container(CarBuild car, string parent, string name, double
     public void Build()
     {
         car.AddNode(new(name, parent, new(0, y, z)) { Part = "container" });
+        double rear = _back + 0.04;
+        car.AddSpace(new(name, new(0, y + 0.1, (rear + _front) / 2), width - 0.06, height - 0.15, _front - rear));
         Frame();
-        foreach (int side in CarBuild.BothSides) Sheet(_back + Post, _front - Post, (t, depth, high) => new(side * (_half - depth), high ? _top - 0.08 : y + 0.14, t), new(-side, 0, 0));
+        foreach (int side in Workshop.BothSides) Sheet(_back + Post, _front - Post, (t, depth, high) => new(side * (_half - depth), high ? _top - 0.08 : y + 0.14, t), new(-side, 0, 0));
         Sheet(-_half + Post, _half - Post, (t, depth, high) => new(t, high ? _top - 0.08 : y + 0.14, _front - depth), -Vec3.Ahead);
         Sheet(_back + 0.06, _front - 0.06, (t, depth, high) => new(high ? _half - 0.05 : -_half + 0.05, _top - depth, t), -Vec3.Up);
-        foreach (int side in CarBuild.BothSides) Door(side);
+        foreach (int side in Workshop.BothSides) Door(side);
     }
 
     private void Slab(string part, (double, double) x, (double, double) y, (double, double) z, Material material = Material.Cargo) => car.Slab(part, x, y, z, material);
 
     private void Frame()
     {
-        foreach (int side in CarBuild.BothSides)
+        foreach (int side in Workshop.BothSides)
         {
             foreach (var end in new[] { (_back, _back + Post), (_front - Post, _front) }) Slab(name, (side * (_half - Post), side * _half), (y, _top), end);
             foreach (var rail in new[] { (y, y + 0.14), (_top - 0.08, _top) }) Slab(name, (side * (_half - 0.05), side * _half), rail, (_back + Post, _front - Post));
@@ -50,7 +52,7 @@ internal sealed class Container(CarBuild car, string parent, string name, double
         else line.Add((from, 0));
         line.Add((to, 0));
 
-        foreach (int face in car.Detail.Parts > 0 ? CarBuild.BothSides : [1]) // outside and inside
+        foreach (int face in car.Detail.Parts > 0 ? Workshop.BothSides : [1]) // outside and inside
         {
             var ids = line.Select(p => (Low: mesh.Loose(place(p.At, p.Depth + (face < 0 ? 0.012 : 0.008), false)), High: mesh.Loose(place(p.At, p.Depth + (face < 0 ? 0.012 : 0.008), true)))).ToArray();
             for (int i = 0; i + 1 < ids.Length; i++)
@@ -60,7 +62,7 @@ internal sealed class Container(CarBuild car, string parent, string name, double
 
     private void Door(int side)
     {
-        string door = car.AddNode(new($"{name}_Door_{CarBuild.Letter(side)}", name, new(side * (_half - Post), y, _back + 0.03)) { Hinge = new(Vec3.Up, -side * 1.9), Part = "door" });
+        string door = car.AddNode(new($"{name}_Door_{Workshop.Letter(side)}", name, new(side * (_half - Post), y, _back + 0.03)) { Hinge = new(Vec3.Up, -side * 1.9), Part = "door" });
         double wide = _half - Post - 0.006, scale = height / 2.59;
         Slab(door, (side * 0.004, side * (wide + 0.002)), (y + 0.02, _top - 0.085), (_back + 0.01, _back + 0.05));
         if (!_fine) return;

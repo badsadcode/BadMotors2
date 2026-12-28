@@ -32,7 +32,7 @@ internal sealed class Template(Mesh mesh, CarDesign design)
     /// <summary>Where a point of a face lies on the template. Hidden faces share a narrow strip, so nothing painted on the car shows up on them.</summary>
     public (double U, double V) Uv(Vec3 p, View view, bool hidden)
     {
-        double x = p.X / _sheet.Width + 0.5, y = p.Y / _sheet.Height, z = p.Z / _sheet.Length + 0.5;
+        double x = p.X / _sheet.Width + 0.5, y = (p.Y - _sheet.Low) / _sheet.Height, z = (p.Z - _sheet.Middle) / _sheet.Length + 0.5;
         if (hidden) return (view is View.Front or View.Rear ? x : z, 0.627 + y * 0.016);
         return view switch
         {

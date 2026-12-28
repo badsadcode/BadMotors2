@@ -50,6 +50,8 @@ internal sealed class RefuseBody
         const Material paint = Material.Paint2;
         double foot = _at.Y + 0.02, front = _at.Front, middle = (front + _split) / 2, length = front - _split, high = _top - foot, centre = (foot + _top) / 2;
         _car.AddNode(new(Tub, Body, new(0, _at.Y, middle)) { Part = "bed" });
+        double wall = front - Wall;
+        _car.AddSpace(new(Tub, new(0, foot + 0.04, (_split + wall) / 2), (_half - Wall) * 2, high - 0.14, wall - _split));
         _kit.Box(Tub, new(0, foot, middle), _half * 2, 0.08, length, Material.Trim);
         _kit.Box(Tub, new(0, _top - 0.05, middle), _half * 2, 0.1, length, paint, chamfer: 0.06);
         _kit.Box(Tub, new(0, centre, front - Wall / 2), _half * 2 - Wall * 2, high - 0.12, Wall, paint);

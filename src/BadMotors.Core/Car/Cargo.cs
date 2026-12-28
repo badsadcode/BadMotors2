@@ -13,9 +13,12 @@ internal static class Cargo
         return s - Math.Floor(s);
     }
 
-    public static void Load(CarBuild car, string kind, CargoFloor at, string parent)
+    /// <param name="room">False for fuel, which leaves no room for anything else.</param>
+    public static void Load(Workshop car, string kind, CargoFloor at, string parent, bool room = true)
     {
-        if (at.Width < 0.2 || at.Length < 0.3 || kind == "none") return;
+        if (at.Width < 0.2 || at.Length < 0.3) return;
+        if (room) car.AddSpace(new(parent, new(0, at.Y, at.Middle), at.Width, Math.Max(at.Sides, Math.Min(4 - at.Y, at.Width * 1.1)), at.Length)); // stacked no higher than it's wide
+        if (kind == "none") return;
         string part = car.AddNode(new("Cargo", parent, new(0, at.Y, at.Middle)) { Part = "cargo" });
         switch (kind)
         {
@@ -36,14 +39,23 @@ internal static class Cargo
         }
     }
 
+    /// <summary>A heap of something loose without a space for cargo, for a hold with several.</summary>
+    /// <param name="rise">How high it's heaped.</param>
+    public static void Pour(BodyKit kit, string kind, CargoFloor at, double rise)
+    {
+        if (at.Width < 0.2 || at.Length < 0.3) return;
+        string part = kit.AddNode(new("Cargo", "Body", new(0, at.Y, at.Middle)) { Part = "cargo" });
+        Heap(kit.Car, part, kind switch { "gravel" => Material.Gravel, "sand" => Material.Sand, _ => Material.Coal }, at, rise);
+    }
+
     /// <summary>One welded surface, down to the walls all round.</summary>
-    private static void Heap(CarBuild car, string part, Material material, CargoFloor at)
+    private static void Heap(Workshop car, string part, Material material, CargoFloor at, double? peak = null)
     {
         var (w, length, y, middle, sides) = at;
         var mesh = car.Mesh;
         bool sand = material == Material.Sand;
         int across = car.Detail.Parts > 0 ? 6 : 3, along = Math.Max(3, (int)Maths.Round(length / w * across * 0.8));
-        double foot = y + Math.Max(0.03, sides * 0.62), rise = Math.Min(0.42, w * 0.2), rough = sand ? 0.02 : 0.07 * Math.Min(1, w);
+        double foot = y + Math.Max(0.03, sides * 0.62), rise = peak ?? Math.Min(0.42, w * 0.2), rough = sand ? 0.02 : 0.07 * Math.Min(1, w);
         int[][] grid = [.. Enumerable.Range(0, along + 1).Select(i => Enumerable.Range(0, across + 1).Select(j =>
         {
             double u = (double)j / across * 2 - 1, v = (double)i / along * 2 - 1;
@@ -57,10 +69,10 @@ internal static class Cargo
                 if (car.AddFacing([grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]], material, Vec3.Up) is { } f) made.Add(f);
         if (sides == 0) car.Box(part, new(0, (y + foot) / 2, middle), w, foot - y, length, material);
         mesh.Shade(made, sand ? 60 : 24);
-        CarBuild.Claim(made, part);
+        Workshop.Claim(made, part);
     }
 
-    private static void Logs(CarBuild car, string part, CargoFloor at)
+    private static void Logs(Workshop car, string part, CargoFloor at)
     {
         var (w, length, y, middle, _) = at;
         double r = Math.Min(0.17, w * 0.11);
@@ -70,19 +82,19 @@ internal static class Cargo
             {
                 double x = (i - (n - row - 1) / 2.0) * r * 2.04, height = y + r + row * r * 1.76, t = Noise(row, i), half = length * (0.93 + t * 0.06) / 2, off = (t - 0.5) * 0.04 * length, radius = r * (0.9 + t * 0.09);
                 var log = car.Mesh.Tube([new(x, height, middle + off * 0.5 - half), new(x, height, middle + off * 0.5 + half)], [radius, radius], Material.Wood, segments);
-                CarBuild.Claim(log, part);
-                CarBuild.Paint(log[^2..], Material.WoodPale); // the sawn ends
+                Workshop.Claim(log, part);
+                Workshop.Paint(log[^2..], Material.WoodPale); // the sawn ends
             }
     }
 
-    private static void Crates(CarBuild car, string part, CargoFloor at)
+    private static void Crates(Workshop car, string part, CargoFloor at)
     {
         var (w, length, y, middle, _) = at;
         int n = Math.Max(1, (int)Maths.Round(length / 1.05));
         bool two = w > 1.1;
         double size = Math.Min(Math.Min(two ? w / 2 - 0.04 : w - 0.05, length / n - 0.05), 0.95);
         for (int i = 0; i < n; i++)
-            foreach (int side in two ? CarBuild.BothSides : [0])
+            foreach (int side in two ? Workshop.BothSides : [0])
             {
                 double t = Noise(i, side + 2);
                 if (n > 1 && t < 0.14) continue; // a gap where one was taken off
@@ -100,7 +112,7 @@ internal static class Cargo
 
     private static readonly (double Up, double Wide)[] RibbedBarrel = [(0, 0.97), (0.31, 0.97), (0.33, 1), (0.35, 0.97), (0.65, 0.97), (0.67, 1), (0.69, 0.97), (1, 0.97)], PlainBarrel = [(0, 1), (1, 1)];
 
-    private static void Barrels(CarBuild car, string part, CargoFloor at)
+    private static void Barrels(Workshop car, string part, CargoFloor at)
     {
         var (w, length, y, middle, _) = at;
         double r = Math.Min(0.29, w / 2 - 0.02), height = r * 3;
@@ -116,7 +128,7 @@ internal static class Cargo
             }
     }
 
-    private static void Hay(CarBuild car, string part, CargoFloor at)
+    private static void Hay(Workshop car, string part, CargoFloor at)
     {
         var (w, length, y, middle, _) = at;
         const double height = 0.37;

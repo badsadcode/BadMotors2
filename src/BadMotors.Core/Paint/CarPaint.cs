@@ -17,12 +17,15 @@ public sealed class CarPaint
     private readonly Weather _weather;
     private readonly Image? _picture;
     private readonly Dictionary<int, (double R, double G, double B)> _oddPanels = [];
+    /// <summary>For every part whether it belongs to a trailer behind the car. The car's signs aren't for those.</summary>
+    private readonly bool[] _towed;
     /// <summary>Size of a texel in metres.</summary>
     private readonly double _texel;
 
     private CarPaint(Car car, PaintMap map, List<Marking> markings, Image? picture)
     {
         (_car, _map, _markings, _picture, _weather) = (car, map, markings, picture, new(car));
+        _towed = [.. car.Parts.Select(p => Shapes.IsTow(car, p))];
         var sheet = PaintSheet.Of(car.Design);
         _texel = Math.Max(sheet.Length / map.Width, sheet.Height / (0.29 * map.Height));
         for (int i = 0; i < car.Parts.Count; i++)
@@ -40,7 +43,7 @@ public sealed class CarPaint
         if (!aged && !hasPicture && Livery.SchemeOf(car) == "plain") return null;
         double size = scale / (1 << (car.Recipe.Lod ?? 0));
         var picture = hasPicture ? PictureGallery.Get(car.Recipe.Art!, OwnPicture.Size * size) : null; // your own picture deserves sharper paint
-        var map = new PaintMap(car, (int)Maths.Round((picture is not null || d.Length > 8.5 ? 2048 : 1024) * size), (int)Maths.Round((picture is not null ? OwnPicture.Size : 1024) * size));
+        var map = new PaintMap(car, (int)Maths.Round((picture is not null || Math.Max(d.Length, car.Data is null ? PaintSheet.Of(d).Length - 0.3 : 0) > 8.5 ? 2048 : 1024) * size), (int)Maths.Round((picture is not null ? OwnPicture.Size : 1024) * size));
         var markings = Livery.Of(car, new(car, map));
         return markings.Count == 0 && !aged && picture is null ? null : new(car, map, markings, picture);
     }
@@ -80,7 +83,7 @@ public sealed class CarPaint
         double x = layer.Points[i * 3], y = layer.Points[i * 3 + 1], z = layer.Points[i * 3 + 2];
         var area = _map.AreaOf(i);
         if (_oddPanels.TryGetValue(layer.Part[i], out var odd)) (coat.R, coat.G, coat.B) = odd;
-        if (layer.Depth[i] > _map.Nearest[i] - 0.09) AddMarkings(ref coat, area, x, y, z); // not on what lies behind something else
+        if (layer.Depth[i] > _map.Nearest[i] - 0.09 && !_towed[layer.Part[i]]) AddMarkings(ref coat, area, x, y, z); // not on what lies behind something else
         if (_picture is not null && area != PaintMap.Area.Hidden) AddPicture(ref coat, i);
         if (_weather.Shows) _weather.Apply(ref coat, area, x, y, z, edge);
     }

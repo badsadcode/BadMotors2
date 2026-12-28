@@ -13,6 +13,8 @@ internal sealed record Wish
     /// <summary>The best place along the car, as a share of its length, and the best height.</summary>
     public double Bias { get; init; }
     public double? Middle { get; init; }
+    /// <summary>How even the metal has to be, if it isn't the usual: steps between neighbouring cells in metres.</summary>
+    public double? Step { get; init; }
     /// <summary>It may not run over the gap between two parts.</summary>
     public bool OnOnePart { get; init; }
 }
@@ -21,7 +23,7 @@ internal sealed record Wish
 internal sealed class FreeMetal(Car car, PaintMap map)
 {
     /// <summary>Two neighbouring cells may differ by this much in depth, in metres, and still count as flat.</summary>
-    private const double Flat = 0.035;
+    private const double Flat = 0.035, Ribbed = 0.085;
 
     private readonly PaintSheet _sheet = PaintSheet.Of(car.Design);
 
@@ -30,9 +32,19 @@ internal sealed class FreeMetal(Car car, PaintMap map)
     /// <param name="highest">The largest height that's useful.</param>
     public Spot? Find(Chart chart, double aspect, double highest, Wish wish)
     {
-        double cell = Math.Max(0.04, _sheet.Length / 1600), start = chart == Chart.Side ? -_sheet.Length / 2 : -_sheet.Width / 2;
-        int columns = (int)Math.Floor((chart == Chart.Side ? _sheet.Length : _sheet.Width) / cell), rows = (int)Math.Floor(_sheet.Height / cell);
-        int[] taken = CountTaken(MarkTaken(chart, wish, cell, start, columns, rows), columns, rows);
+        var smooth = Find(chart, aspect, highest, wish, Flat);
+        if (car.Data is null || smooth?.Height > highest * 0.6) return smooth;
+        // Ribbed wagon sides leave next to no smooth metal, so there a sign may run over the ribs.
+        var rough = Find(chart, aspect, highest, wish, Ribbed);
+        return rough is not null && (smooth is null || rough.Height > smooth.Height * 1.4) ? rough : smooth;
+    }
+
+    /// <param name="flat">How even it has to be.</param>
+    private Spot? Find(Chart chart, double aspect, double highest, Wish wish, double flat)
+    {
+        double cell = Math.Max(0.04, _sheet.Length / 1600), start = chart == Chart.Side ? _sheet.Middle - _sheet.Length / 2 : -_sheet.Width / 2;
+        int columns = (int)Math.Floor((chart == Chart.Side ? _sheet.Length : _sheet.Width) / cell), rows = (int)Math.Floor((_sheet.Height + _sheet.Low) / cell);
+        int[] taken = CountTaken(MarkTaken(chart, wish, flat, cell, start, columns, rows), columns, rows);
         double middle = wish.Middle ?? car.Design.Height * 0.5;
         for (int h = (int)Maths.Round(highest / cell); h >= 2; h--)
         {
@@ -55,7 +67,7 @@ internal sealed class FreeMetal(Car car, PaintMap map)
     private enum Cell : byte { Free, Taken, Bare }
 
     /// <summary>Divides the view into cells and finds out which can't carry paint.</summary>
-    private Cell[] MarkTaken(Chart chart, Wish wish, double size, double start, int columns, int rows)
+    private Cell[] MarkTaken(Chart chart, Wish wish, double flat, double size, double start, int columns, int rows)
     {
         int count = columns * rows;
         var cells = new Cell[count];
@@ -63,6 +75,7 @@ internal sealed class FreeMetal(Car car, PaintMap map)
         byte[] part = new byte[count], cover = new byte[count];
         bool side = chart == Chart.Side;
         // Something that can swing out, such as a crane, needs its wheels in sight.
+        bool[] towed = [.. car.Parts.Select(p => Shapes.IsTow(car, p))]; // the car's signs stay on the car
         CarNode[] wheels = side && car.Parts.Any(p => p.Node.Joint is not null) ? [.. car.Parts.Select(p => p.Node).Where(n => n.Wheel is not null)] : [];
         for (int j = 0; j < rows; j++)
             for (int i = 0; i < columns; i++)
@@ -77,6 +90,7 @@ internal sealed class FreeMetal(Car car, PaintMap map)
                     int texel = TexelAt(chart, a, b + off * size);
                     (depth[k], part[k], cover[k]) = (map.Nearest[texel], map.Owner[texel], map.Cover[texel]);
                     if (cover[k] < 2) cells[k] = Cell.Bare;
+                    if (towed[part[k]]) cells[k] = Cell.Taken;
                 }
             }
 
@@ -96,7 +110,7 @@ internal sealed class FreeMetal(Car car, PaintMap map)
 
         for (int k = 0; k < count; k++)
             if ((k % columns + 1 < columns && Differ(k, k + 1)) || (k + columns < count && Differ(k, k + columns))) cells[k] = Cell.Taken;
-        bool Differ(int k, int next) => Math.Abs((double)depth[next] - depth[k]) > Flat || cover[next] != cover[k] || (wish.OnOnePart && part[next] != part[k]);
+        bool Differ(int k, int next) => Math.Abs((double)depth[next] - depth[k]) > (wish.Step ?? flat) || cover[next] != cover[k] || (wish.OnOnePart && part[next] != part[k]);
         return cells;
     }
 
@@ -113,10 +127,10 @@ internal sealed class FreeMetal(Car car, PaintMap map)
 
     private int TexelAt(Chart chart, double a, double b)
     {
-        double height = b / _sheet.Height;
+        double height = (b - _sheet.Low) / _sheet.Height;
         var (u, v) = chart switch
         {
-            Chart.Side => (0.5 - a / _sheet.Length, 0.98 - height * 0.29), // the left; what's there is nearly always on the right as well
+            Chart.Side => (0.5 - (a - _sheet.Middle) / _sheet.Length, 0.98 - height * 0.29), // the left; what's there is nearly always on the right as well
             Chart.Front => (0.74 + (a / _sheet.Width + 0.5) * 0.25, 0.17 - height * 0.16),
             _ => (0.74 + (0.5 - a / _sheet.Width) * 0.25, 0.35 - height * 0.16),
         };

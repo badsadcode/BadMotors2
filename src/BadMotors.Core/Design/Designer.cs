@@ -6,6 +6,9 @@ namespace BadMotors.Core;
 /// </summary>
 public static class Designer
 {
+    /// <summary>What only buses, machines, aircraft and boats have.</summary>
+    private static readonly string[] NotOnCars = ["windows", "shoe", "arm", "bucket", "blade", "mast", "chord", "body", "rotor", "draught", "push", "freight",
+        .. CarControl.All.Where(c => c.Group == "Proportions").Select(c => c.Key), .. CarOption.All.Where(o => o.Group == "Sci-fi").Select(o => o.Key)];
     /// <summary>Only trucks have these.</summary>
     private static readonly string[] TruckOnly = ["load", "aboard", "cargo", "fuel", "stack", "gear", "locker", "front", "visor"];
     /// <summary>What the Wasteland job bolts on, wherever the car itself has nothing yet.</summary>
@@ -19,10 +22,13 @@ public static class Designer
         var era = CarEra.Get(recipe.Era);
         var type = CarType.Get(recipe.Type).In(era);
         Check(recipe, type);
+        if (type.Shape is not null) return PlainDesigner.Design(recipe, type, era);
 
         var d = new CarDesign { Type = type.Id, Kind = type.Kind ?? type.Id, Era = era.Id, Purpose = recipe.Purpose ?? "civilian" };
         d.Set(type.Bones);
         if (!type.IsTruck) d.Remove(TruckOnly);
+        if (type.Own?.ContainsKey("trailer") != true) d.Remove("trailer"); // only a tractor pulls one of those
+        d.Remove(NotOnCars);
         if (d.Cab is null) d.Remove("cab");
         Dress(d, type, era);
         PutToWork(d);
@@ -34,6 +40,7 @@ public static class Designer
         (d.Condition, d.Dirt) = (Maths.Clamp(d.Condition, 0, 100), Maths.Clamp(d.Dirt, 0, 100));
         LeaveOut(d, type);
         KeepPossible(d);
+        DoorLayout.MakeRoom(d);
         LeaveOutMore(d, type);
         d.Paint = recipe.Paint ?? UsualPaint(d, type, era, seed);
         return d;
@@ -42,7 +49,6 @@ public static class Designer
     /// <summary>What this version can't build is refused, rather than built as something else.</summary>
     private static void Check(CarRecipe recipe, CarType type)
     {
-        if (!type.IsReady) throw new FormatException($"\"{type.Label}\" needs a trailer, and those aren't in this version yet.");
         CarJob.Get(recipe.Purpose ?? "civilian");
         if (recipe.Lod is < 0 or > 2) throw new FormatException("The level of detail is 0, 1 or 2.");
         if (recipe.Paint is { } paint && !IsColour(paint)) throw new FormatException($"\"{paint}\" isn't a colour. Write it like #8f1d1f.");
@@ -50,8 +56,6 @@ public static class Designer
         if (recipe.Art is { } art && !PictureGallery.IsId(art)) throw new FormatException($"\"{art}\" isn't the name of a painted picture.");
         foreach (var (key, value) in recipe.Set ?? [])
         {
-            // Settings of later stages are fine as long as they ask for nothing.
-            if ((key, value) is ("tow" or "trailer", "none")) continue;
             if (CarControl.ByKey.ContainsKey(key))
             {
                 if (value is not double number || !double.IsFinite(number)) throw new FormatException($"The setting \"{key}\" has to be a number.");
@@ -193,6 +197,7 @@ public static class Designer
     {
         bool old = d.Wings != "none" || d.Fender is not null, hasKit = d.Purpose is "taxi" or "police" or "rescue" or "expedition" or "rally";
         if (d.Load != "slide") d.Remove("aboard");
+        if (d.Load == "fifth" || (d.IsTruck && Convert.ToDouble(type.Bones["length"]) > 5.5)) d.Remove("tow"); // lorries have their own trailers
         if (d.Load == "ladder" && d.Topper != "beacons") d.Topper = "none"; // a ladder lies there
         if (d.IsTruck || old || d.IsPickup) d.Remove("fin", "spear", "skirts"); // nowhere to put them
         else if (d.ShortDeck) d.Remove("fin");
@@ -268,8 +273,10 @@ public static class Designer
         d.Cab = cab;
         d.Length = Math.Max(d.Length, d.FrontOverhang + d.ScreenBase + cab + arch * 2 + d.TailBow + 0.25);
         if (d.ScreenBase < 0) d.RearRun = Math.Min(d.RearRun, 0.15); // an upright back wall, room for heads
-        double behind = d.ScreenBase + cab, gap = 2 * d.WheelRadius + 0.14;
-        double room = d.Axles > 1 ? Math.Max(behind + gap + d.WheelRadius + 0.1, 0) : 0; // the middle wheels stay behind the cab
+        double behind = d.ScreenBase + cab + BigRig.SleeperLength(d), gap = 2 * d.WheelRadius + 0.14;
+        bool two = d.Axles > 1;
+        double room = two ? Math.Max(behind + gap + d.WheelRadius + 0.1, 0) : 0; // the middle wheels stay behind the cab, and so does the nose of a trailer
+        if (d.Load == "fifth") room = Math.Max(room, behind + 1.15 + (two ? 0.58 * gap : 0.28) + (d.Stack != "none" || d.Gear != "none" ? 0.34 : 0));
         if (d.Load == "slide") // a shorter deck wouldn't reach the road, or hold the smallest car
             d.Length = Math.Max(d.Length, d.FrontOverhang + behind + (d.Aboard == "none" ? 3.7 : Convert.ToDouble(CarType.Get("maluch").Bones["length"]) + 1));
         if (room != 0) d.Length = Math.Max(d.Length, room + d.FrontOverhang + arch + d.TailBow + 0.14);

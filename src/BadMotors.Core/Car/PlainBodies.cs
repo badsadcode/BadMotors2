@@ -151,6 +151,7 @@ internal static class PlainBodies
         bool fine = car.Detail.Parts > 1;
         double top = d.LoadTop ?? Math.Max(d.Height + 0.35, y + 1.7), h = top - y, middle = y + h / 2;
         string box = car.AddNode(new("Box", "Body", new(0, y, at.Middle)) { Part = "box" });
+        car.AddSpace(new(box, new(0, y, at.Middle), w - wall * 2, h - 0.06, at.Length - wall * 2));
         foreach (int side in CarBuild.BothSides) car.Box(box, new(side * (w / 2 - wall / 2), middle, at.Middle), wall, h - round, at.Length, Material.Paint);
         car.Box(box, new(0, middle, at.Front - wall / 2), w - wall * 2, h - round, wall, Material.Paint);
         car.Box(box, new(0, top - 0.03, at.Middle), w, 0.06, at.Length, Material.Paint, chamfer: 0.045);
@@ -185,6 +186,7 @@ internal static class PlainBodies
         double half = w * 0.47, middle = y + halfHeight + 0.06;
         int n = car.Detail.Parts > 0 ? 16 : 8;
         string part = car.AddNode(new("Tank", "Body", new(0, y, at.Middle)) { Part = "tank" });
+        car.AddSpace(new("Body", new(0, middle - halfHeight, at.Middle), half * 2, halfHeight * 2, at.Length - 0.12) { Kind = "tank", Exact = true, Open = false, Fill = 0.85 });
         int[] Ring(double z, double size) => [.. Enumerable.Range(0, n).Select(i =>
         {
             double a = (i + 0.5) / n * Math.PI * 2, c = Math.Cos(a), s = Math.Sin(a), e = Math.Pow(Math.Pow(Math.Abs(c), 2.6) + Math.Pow(Math.Abs(s), 2.6), -1 / 2.6); // between an ellipse and a box

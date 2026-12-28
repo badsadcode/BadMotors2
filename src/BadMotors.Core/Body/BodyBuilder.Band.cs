@@ -13,8 +13,6 @@ internal sealed partial class BodyBuilder
     private double[] _pinColumns = [], _pinZ = [];
     private Vec3[][] _band = [];
 
-    private const double DoorGap = 0.06; // metal between a wheel opening and a door
-
     private void PlaceColumns()
     {
         int corner = _detail.Corner;
@@ -37,13 +35,7 @@ internal sealed partial class BodyBuilder
         }
 
         int frontArch = Arch(front), screenColumn = _places.Count - 1;
-        double doorStart = Math.Min(front - _shape.FrontArch - lip - 0.07, screen + 0.1);
-        double beforeRearWheel = rear + _shape.RearArch + lip + (_d.IsPickup ? 0 : 0.06);
-        double doorEnd = _d.IsPickup ? _shape.RearFoot + 0.13 : beforeRearWheel;
-        double pillar =
-            _d.Doors == 0 ? Maths.Lerp(doorStart, doorEnd, 0.5)
-            : _d.IsPickup ? _d.Doors == 4 ? Maths.Lerp(doorStart, doorEnd, 0.53) : doorEnd + 0.07
-            : Maths.Clamp(_d.PillarB, doorEnd + 0.25, doorStart - (_d.Forward ? 0.24 : 0.72));
+        var (doorStart, pillar, doorEnd, _) = DoorLayout.Of(_shape);
 
         int frontDoor = Side(doorStart, Math.Min(doorStart + 0.02, screen - 0.05));
         Side(Maths.Lerp(doorStart, pillar, 0.5));
@@ -125,7 +117,7 @@ internal sealed partial class BodyBuilder
         for (int r = 0; r < Rows - 1; r++)
         {
             double leaning = Maths.Lerp(c.Z, topZ, _shape.Lean(foot[r], top)), y = _shape.RowHeights(leaning)[r];
-            double z = _shape.ClearOf(_shape.FrontAxle, -1, _shape.ClearOf(_shape.RearAxle, 1, leaning, y, DoorGap), y, DoorGap);
+            double z = _shape.ClearOf(_shape.FrontAxle, -1, _shape.ClearOf(_shape.RearAxle, 1, leaning, y, DoorLayout.Gap), y, DoorLayout.Gap);
             points[r] = _shape.OnSide(z, _shape.RowHeights(z)[r]);
         }
         points[6] = _shape.OnSide(Maths.Lerp(c.Z, topZ, 1), top);

@@ -4,6 +4,8 @@ namespace BadMotors.Core;
 internal static class SlideBed
 {
     private const string Body = "Body", Frame = "Tilt", Deck = "Bed";
+    /// <summary>Length of the thin end of the deck.</summary>
+    private const double Wedge = 0.5;
 
     /// <summary>The truck's own frame ends here: behind it the deck comes down.</summary>
     public static double FrameEnd(BedPlace at) => at.Back + 0.4;
@@ -25,6 +27,8 @@ internal static class SlideBed
         if (kit.Detail > 0) kit.Ram("Tilt", Body, foot, Frame, head, hub, range, 0, 0.065);
 
         MakeDeck(kit, at, half);
+        double wedge = back + Wedge, end = front - 0.5;
+        car.AddSpace(new(Deck, new(0, y, (wedge + end) / 2), w - 0.1, 2.2, end - wedge) { Kind = "deck" });
         MakeGuard(kit, at, half);
 
         // the winch, the car, and the rope between them
@@ -62,7 +66,7 @@ internal static class SlideBed
     private static void MakeDeck(BodyKit kit, BedPlace at, double half)
     {
         var (w, y, front, back) = (at.Width, at.Y, at.Front, at.Back);
-        double wedge = back + 0.5, length = front - wedge, middle = (front + wedge) / 2;
+        double wedge = back + Wedge, length = front - wedge, middle = (front + wedge) / 2;
         kit.Box(Deck, new(0, y - 0.04, middle), w, 0.08, length, Material.Rim);
         kit.Plate(Deck, [new(wedge, y), new(back, y - 0.055), new(back, y - 0.085), new(wedge, y - 0.08)], -half, half, Material.Rim);
         foreach (int side in CarBuild.BothSides)
@@ -106,7 +110,7 @@ internal static class SlideBed
         {
             var type = CarType.Get(id);
             if (Convert.ToDouble(type.Bones["length"]) > nose - tail || Convert.ToDouble(type.Bones["width"]) > at.Width - 0.12) continue;
-            var other = CarBuilder.Build(new() { Type = id, Era = type.Home ?? "90s", Lod = Math.Min(2, 3 - car.Detail.Parts) });
+            var other = CarBuilder.Build(new CarRecipe { Type = id, Era = type.Home ?? "90s", Lod = Math.Min(2, 3 - car.Detail.Parts) }.With("doorFit", car.Design.DoorFit));
             double z = nose - other.Max.Z;
             string carried = car.AddNode(new("Carried", Deck, new(0, at.Y, z)) { Part = "car" });
             foreach (var part in other.Parts)

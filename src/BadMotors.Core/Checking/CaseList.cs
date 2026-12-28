@@ -31,6 +31,11 @@ public static class CaseList
         yield return Clean(New("police", "fullsize", "70s", 3, 0, "police"));
         yield return Clean(New("carrier", "laweta", "2000s", 4, 0, ("aboard", "maluch")));
         yield return Clean(New("gravel", "tipper", "70s", 5, 0, ("cargo", "gravel"), ("gear", "both")));
+        // Behind a towbar, on rails, and everything that isn't a car.
+        yield return Clean(New("eighteen", "eighteen", "90s", 0, 1));
+        yield return Clean(New("hitched", "estate", "80s", 0, 1, ("tow", "caravan")));
+        foreach (string type in new[] { "bendybus", "trolleybus", "schoolbus", "steam", "hopper", "horsecart", "excavator", "tractor", "tank", "motorbike", "helicopter", "airliner", "submarine", "cog", "lander", "rover", "walker" })
+            yield return New(type, type, CarType.Get(type).Home!, 0, 2);
         // Paint and age, small enough to keep: from further away the pictures have fewer texels.
         yield return New("rusty", "sedan", "80s", 8, 2, ("condition", 15.0), ("dirt", 40.0));
         yield return Company();
@@ -40,7 +45,7 @@ public static class CaseList
     }
 
     /// <summary>Every type once, each in the era it was born in, with levels of detail taking turns.</summary>
-    public static IEnumerable<CheckCase> Types() => CarType.All.Where(t => t.IsReady).SelectMany((t, i) => new[] { 0, 1 + i % 2 }.Select(lod => New($"{t.Id}_{lod}", t.Id, t.Home ?? Eras[i % Eras.Length], 0, lod)));
+    public static IEnumerable<CheckCase> Types() => CarType.All.Where(t => !t.IsNew).SelectMany((t, i) => new[] { 0, 1 + i % 2 }.Select(lod => New($"{t.Id}_{lod}", t.Id, t.Home ?? Eras[i % Eras.Length], 0, lod)));
 
     /// <summary>Everything about one type: each era in all levels of detail, each job, every option and every slider that applies, and cars at random.</summary>
     public static IEnumerable<CheckCase> Of(string type)
@@ -53,10 +58,10 @@ public static class CaseList
             for (int k = 0; k < 2; k++, turn++)
                 yield return New($"{job.Id}_{k}", type, k == 0 ? home : Eras[turn % Eras.Length], k * turn, k == 0 ? 0 : turn % 3, job.Id);
 
-        foreach (var option in CarOption.All)
+        foreach (var option in CarOption.All.Where(o => !o.IsNew))
             foreach (var (id, _) in option.Answers)
                 if (Setting($"{option.Key}_{id}", option.Key, id) is { } c) yield return c;
-        foreach (var slider in CarControl.All)
+        foreach (var slider in CarControl.All.Where(c => !c.IsNew))
             foreach (double value in new[] { slider.Min, slider.Max })
                 if (Setting(FormattableString.Invariant($"{slider.Key}_{value}"), slider.Key, value) is { } c) yield return c;
 
@@ -79,9 +84,9 @@ public static class CaseList
             string era = Eras[(int)(random.Next() * Eras.Length)], job = random.Next() < 0.3 ? CarJob.All[(int)(random.Next() * CarJob.All.Length)].Id : "civilian";
             var plain = Designer.Design(new() { Type = type, Era = era }); // a truck's body on a sedan is no fair question
             var set = new List<(string, object)>();
-            foreach (var option in CarOption.All)
+            foreach (var option in CarOption.All.Where(o => !o.IsNew))
                 if (random.Next() < 0.5 && plain.Applies(option.Key)) set.Add((option.Key, option.Answers[(int)(random.Next() * option.Answers.Length)].Id));
-            foreach (var slider in CarControl.All)
+            foreach (var slider in CarControl.All.Where(c => !c.IsNew))
                 if (random.Next() < 0.12 && plain.Applies(slider.Key)) set.Add((slider.Key, Maths.Round((slider.Min + random.Next() * (slider.Max - slider.Min)) * 1000) / 1000));
             yield return New($"mixed_{k}", type, era, (long)(random.Next() * 100000), k % 3, job, [.. set]);
         }
@@ -98,7 +103,23 @@ public static class CaseList
     private static CheckCase New(string name, string type, string era, long seed, int lod, params (string Key, object Value)[] set) => New(name, type, era, seed, lod, "civilian", set);
 
     private static CheckCase New(string name, string type, string era, long seed, int lod, string job, params (string Key, object Value)[] set) =>
-        new(name, set.Aggregate(new CarRecipe { Type = type, Era = era, Purpose = job == "civilian" ? null : job, Seed = seed, Lod = lod }, (r, s) => r.With(s.Key, s.Value)));
+        new(name, AsBefore(set.Aggregate(new CarRecipe { Type = type, Era = era, Purpose = job == "civilian" ? null : job, Seed = seed, Lod = lod }, (r, s) => r.With(s.Key, s.Value))));
+
+    /// <summary>The first version made some doors too narrow for people and its dropship was plainer. That's what is compared.</summary>
+    public static CarRecipe AsBefore(CarRecipe recipe) => recipe.With("doorFit", "drawn").With("fittings", "plain");
+
+    /// <summary>The same recipe without those settings, which the first version doesn't know.</summary>
+    public static JsonNode AsOldRecipe(JsonNode recipe)
+    {
+        var copy = recipe.DeepClone();
+        if (copy["set"] is JsonObject set)
+        {
+            set.Remove("doorFit");
+            set.Remove("fittings");
+            if (set.Count == 0) copy.AsObject().Remove("set");
+        }
+        return copy;
+    }
 
     private static CheckCase Company()
     {
@@ -111,5 +132,5 @@ public static class CaseList
 
     /// <summary>The list as tools/dump-old.mjs reads it.</summary>
     public static string ToJson(IEnumerable<CheckCase> cases) =>
-        new JsonArray([.. cases.Select(c => (JsonNode)new JsonObject { ["name"] = c.Name, ["recipe"] = JsonNode.Parse(c.Recipe.ToJson(false)) })]).ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        new JsonArray([.. cases.Select(c => (JsonNode)new JsonObject { ["name"] = c.Name, ["recipe"] = AsOldRecipe(JsonNode.Parse(c.Recipe.ToJson(false))!) })]).ToJsonString(new JsonSerializerOptions { WriteIndented = true });
 }

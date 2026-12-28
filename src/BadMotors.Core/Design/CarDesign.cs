@@ -35,6 +35,13 @@ public sealed class CarDesign
     public int Doors { get; set; } = 4;
     public int Seats { get; set; } = 4;
     public double PillarB { get; set; } = -0.05;
+    /// <summary>"fit" for doors that people fit through, "drawn" to leave them as the type has them.</summary>
+    public string DoorFit { get; set; } = "fit";
+    /// <summary>Widths of the doors, along their foot. A recipe can ask for them; a finished design says what they are.</summary>
+    public double? FrontDoor { get; set; }
+    public double? RearDoor { get; set; }
+    /// <summary>How far the pillar of a crew cab stands ahead of its usual place.</summary>
+    internal double PillarShift { get; set; }
     public double DoorLean { get; set; } = 0.16;
     /// <summary>A hatchback or estate: the roof runs on to the tail.</summary>
     public bool ShortDeck { get; set; }
@@ -150,6 +157,7 @@ public sealed class CarDesign
 
     // ---- choices only some cars have. Those that make no sense on a car are removed by the designer, see Applies
     public string Tails { get; set; } = "wide";
+    public string Tow { get; set; } = "none";
     public string Cover { get; set; } = "none";
     public string Topper { get; set; } = "none";
     public string Spear { get; set; } = "none";
@@ -258,6 +266,8 @@ public sealed class CarDesign
     public double? ArchR { get; set; }
     /// <summary>A cab with the engine under it.</summary>
     public bool Forward { get; set; }
+    /// <summary>Its doors reach forward over the front wheels, as they do wherever you sit above them.</summary>
+    public bool DoorsOverWheels => Forward || (DoorFit == "fit" && IsPickup && ScreenBase < -0.1);
     public bool Snub { get; set; }
     /// <summary>A body folded from flat plates.</summary>
     public bool Facet { get; set; }
@@ -288,10 +298,80 @@ public sealed class CarDesign
     public double TrailerL { get; set; }
     /// <summary>Length of the bunk behind the cab.</summary>
     public double Sleeper { get; set; }
-    public double TallSleeper { get; set; }
+    public double? TallSleeper { get; set; }
     public bool Us { get; set; }
     public bool Quarter { get; set; }
     public string? Dress { get; set; }
+
+    // ---- things that aren't cars
+    /// <summary>What draws it, see <see cref="CarType.Shape"/>. Null for a car.</summary>
+    public string? Shape { get; set; }
+    /// <summary>What kind of semi-trailer it is, see <see cref="SemiPlan.Kind"/>.</summary>
+    public string? Carries { get; set; }
+    /// <summary>How a train gets its current from above, and what hangs under its floor.</summary>
+    public string Current { get; set; } = "none";
+    public string Under { get; set; } = "none";
+    /// <summary>The number of window bays.</summary>
+    public double? Windows { get; set; }
+    /// <summary>Width of a crawler track, length of the arm of an excavator, width of a bucket or a blade, and height of a forklift's mast.</summary>
+    public double? Shoe { get; set; }
+    public double? Arm { get; set; }
+    public double? Bucket { get; set; }
+    public double? Blade { get; set; }
+    public double? Mast { get; set; }
+    /// <summary>For aircraft: depth of the wing from front to back, width of the body, and how wide the rotor reaches.</summary>
+    public double? Chord { get; set; }
+    public double? Body { get; set; }
+    public double? Rotor { get; set; }
+    /// <summary>How far a boat reaches below the water.</summary>
+    public double? Draught { get; set; }
+    /// <summary>Where a boat has its name, if it isn't at the stern: on the tower, low along the side, or on the wall above the side.</summary>
+    public bool Tower { get; set; }
+    public bool Banner { get; set; }
+    public bool Broadside { get; set; }
+    /// <summary>How long, high or large a part of the vehicle is, where 1 is as usual. See <see cref="Proportion"/>.</summary>
+    public double? Nose { get; set; }
+    public double? Tail { get; set; }
+    public double? Upper { get; set; }
+    public double? Turret { get; set; }
+    public double? Gun { get; set; }
+    public double? Fins { get; set; }
+    public double? Engines { get; set; }
+    public double? Chimney { get; set; }
+    public double? Dish { get; set; }
+    public double? Hull { get; set; }
+    /// <summary>What a vehicle from the future carries, and how it's fitted out.</summary>
+    public string Arms { get; set; } = "none";
+    public string Payload { get; set; } = "none";
+    public string Thrusters { get; set; } = "four";
+    public string TailShape { get; set; } = "twin";
+    public string WingShape { get; set; } = "swept";
+    public string Fittings { get; set; } = "plain";
+    /// <summary>What a pusher has in front of it, and what a barge is loaded with.</summary>
+    public string? Push { get; set; }
+    public string? Freight { get; set; }
+    /// <summary>"paint2" for a machine with rims in its second colour. Usually they have the first.</summary>
+    public string? Frame { get; set; }
+    public bool Sidecar { get; set; }
+    /// <summary>A helicopter with a winch.</summary>
+    public bool Rescue { get; set; }
+    /// <summary>False for something that only has a number if the recipe gives it one.</summary>
+    public bool Numbered { get; set; } = true;
+    /// <summary>A bus with a joint in the middle, and one that lives on wires.</summary>
+    public bool Bendy { get; set; }
+    public bool Trolley { get; set; }
+    /// <summary>The number that the recipe asks for, for the blind of a bus.</summary>
+    public string? LineNumber { get; set; }
+    /// <summary>What its machinery does all day, as a word for a button. Null for the usual ones.</summary>
+    public string? Work { get; set; }
+    /// <summary>Words on its destination board, which it also wears as a company name.</summary>
+    public string? Sign { get; set; }
+
+    /// <summary>How far an aircraft with a tail wheel points up when it stands, in radians.</summary>
+    internal double Tilt { get; set; }
+
+    /// <summary>The paint template, when the size of the vehicle doesn't say how large that is.</summary>
+    internal PaintSheet? Sheet { get; set; }
 
     public bool IsPickup => Cab is not null;
     public bool IsTruck => Load is not null;

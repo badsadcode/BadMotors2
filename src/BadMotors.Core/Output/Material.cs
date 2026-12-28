@@ -4,7 +4,14 @@ namespace BadMotors.Core;
 public enum Material
 {
     Paint, Paint2, Glass, GlassDark, Chrome, Trim, Plastic, Rubber, Rim, Interior, Leather, Underbody, Mechanical, LightHead, LightTail, LightIndicator, LightReverse, Canvas, Wood, Plate,
-    LightBeacon, LensDead, WoodPale, Cargo, Gravel, Sand, Scrap, Roof, Coal, Hay, Lining, Seat, Fabric, Frame, Bin,
+    LightBeacon, LensDead, WoodPale, Cargo, Gravel, Sand, Scrap, Roof, Coal, Hay, Lining, Seat, Fabric, Frame, Bin, LightGreen,
+    LightGlow, SolarBlue, Antifoul, DeckGreen, DeckGrey, Tarred, Tallow, Gilt, Bronze, Lantern, BoxBlue, BoxGreen, BoxGrey, BoxYellow, Sailcloth, FlagBlack, Net, Rope, Crate, LifeRed, LifeOrange,
+}
+
+public static class Materials
+{
+    /// <summary>True for everything that gives light.</summary>
+    public static bool IsLamp(this Material m) => m is Material.LightHead or Material.LightTail or Material.LightIndicator or Material.LightReverse or Material.LightBeacon or Material.LightGreen or Material.LightGlow;
 }
 
 /// <summary>How a slot looks when it's new. Colours are written like #rrggbb.</summary>
@@ -49,6 +56,31 @@ public sealed record MaterialLook(string Colour, double Metal, double Rough, dou
         [Material.Fabric] = new("#b4562a", 0, 0.95),
         [Material.Frame] = new("#888888", 0.2, 0.45),
         [Material.Bin] = new("#2f4a38", 0, 0.7),
+        [Material.LightGreen] = new("#128a3a", 0, 0.15, Glow: "#18e060"), // the right wing tip of an aircraft, and starboard
+        // things that hover, and things that live off the sun
+        [Material.LightGlow] = new("#2fb4e8", 0, 0.2, Glow: "#38c8ff"),
+        [Material.SolarBlue] = new("#14264d", 0.4, 0.25),
+        // boats
+        [Material.Antifoul] = new("#6b2620", 0, 0.75),
+        [Material.DeckGreen] = new("#3f5a4c", 0, 0.85),
+        [Material.DeckGrey] = new("#565e61", 0, 0.9),
+        [Material.Tarred] = new("#35261b", 0, 0.7),
+        [Material.Tallow] = new("#8f8468", 0, 0.85),
+        [Material.Gilt] = new("#c08f34", 0.55, 0.42),
+        [Material.Bronze] = new("#a8813c", 0.9, 0.38),
+        [Material.Lantern] = new("#f2d58c", 0, 0.35),
+        [Material.Sailcloth] = new("#ddd3b8", 0, 0.95),
+        [Material.FlagBlack] = new("#17171a", 0, 0.95),
+        [Material.Net] = new("#2f6a58", 0, 1),
+        [Material.Rope] = new("#c2b189", 0, 1),
+        [Material.Crate] = new("#2d6f95", 0, 0.7),
+        [Material.LifeRed] = new("#c8371c", 0, 0.5),
+        [Material.LifeOrange] = new("#d9591c", 0, 0.5),
+        // containers, together with Cargo
+        [Material.BoxBlue] = new("#1f4e79", 0.1, 0.6),
+        [Material.BoxGreen] = new("#2f6b4f", 0.1, 0.6),
+        [Material.BoxGrey] = new("#a3a8a6", 0.1, 0.6),
+        [Material.BoxYellow] = new("#c8921c", 0.1, 0.6),
     };
 
     public static MaterialLook Of(Material material) => Looks[material];
@@ -69,6 +101,8 @@ public sealed record MaterialLook(string Colour, double Metal, double Rough, dou
         [Material.Chrome] = 0.35, [Material.Rim] = 0.55, [Material.Mechanical] = 0.5, [Material.Trim] = 0.4, [Material.Plastic] = 0.4, [Material.Rubber] = 0.6, [Material.Glass] = 0.45,
         [Material.GlassDark] = 0.4, [Material.LightHead] = 0.3, [Material.LightTail] = 0.25, [Material.LightIndicator] = 0.25, [Material.Canvas] = 0.35, [Material.Fabric] = 0.35,
         [Material.Wood] = 0.3, [Material.Cargo] = 0.35, [Material.Scrap] = 0.35, [Material.Roof] = 0.35, [Material.Frame] = 0.4, [Material.Plate] = 0.45, [Material.Underbody] = 0.3,
+        [Material.BoxBlue] = 0.35, [Material.BoxGreen] = 0.35, [Material.BoxGrey] = 0.35, [Material.BoxYellow] = 0.35, [Material.DeckGreen] = 0.35, [Material.DeckGrey] = 0.35, [Material.Net] = 0.3,
+        [Material.Rope] = 0.35, [Material.LifeRed] = 0.25, [Material.LifeOrange] = 0.25, [Material.Sailcloth] = 0.3, [Material.Tarred] = 0.3, [Material.Gilt] = 0.3, [Material.Crate] = 0.35,
     };
 
     /// <summary>The same material after some years. Wear and dirt go from 0 to 1.</summary>

@@ -59,7 +59,7 @@ internal static class Cabin
 
         // The dashboard follows the foot of the windscreen, from door to door.
         double dash = DashZ(car);
-        car.Box("Body", new(0, d.CowlY - 0.075, dash), skin.House[car.FrontDoorStart - x.Screen][1].X * 2 - (d.Forward ? 0.12 : 0.06), 0.19, 0.34, Material.Interior, chamfer: 0.04);
+        car.Box("Body", new(0, d.CowlY - 0.075, dash), skin.House[car.FrontDoorStart - x.Screen][1].X * 2 - (d.DoorsOverWheels ? 0.12 : 0.06), 0.19, 0.34, Material.Interior, chamfer: 0.04);
 
         double seatY = floor + (d.Height > 1.6 ? 0.3 : 0.2);
         bool roundTwoSeater = d.Round != 0 && d.Seats == 2;
@@ -87,7 +87,7 @@ internal static class Cabin
     private static double DashZ(CarBuild car)
     {
         var (d, skin, x) = (car.Design, car.Skin, car.Columns);
-        double dash = skin.ShoulderZ(car.FrontDoorStart) - (d.Forward ? 0.3 : 0.1);
+        double dash = skin.ShoulderZ(car.FrontDoorStart) - (d.DoorsOverWheels ? 0.3 : 0.1);
         // A truck's door begins far back: there the whole workplace moves forward until the seats are inside.
         return d.IsPickup && d.ScreenBase < 0 ? Math.Max(dash, Math.Min(skin.ShoulderZ(x.Screen) - 0.3, skin.ShoulderZ(x.MiddlePillar) + 1.18)) : dash;
     }

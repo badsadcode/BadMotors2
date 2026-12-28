@@ -15,7 +15,7 @@ internal static class Glass
         if (d.PanelVan)
             foreach (int side in CarBuild.BothSides)
                 Window(car, car.Pick(t => t.Patch == Patch.Rear && t.Side == side && t.J is 1 or 2), 0.07, $"RearWindow_{CarBuild.Letter(side)}");
-        else if (!d.Blind) Window(car, car.Pick(t => t.Patch == Patch.Rear && t.J is 1 or 2), d.RearPane ?? d.PillarW * (d.ShortDeck ? 0.9 : 0.6), "RearWindow");
+        else if (!d.Blind && BigRig.SleeperLength(d) == 0) Window(car, car.Pick(t => t.Patch == Patch.Rear && t.J is 1 or 2), d.Load == "fifth" ? Math.Min(0.16, (d.Height - d.BeltRearY) * 0.27) : d.RearPane ?? d.PillarW * (d.ShortDeck ? 0.9 : 0.6), "RearWindow");
     }
 
     private static void CutSide(CarBuild car, int side)
@@ -36,7 +36,7 @@ internal static class Glass
             Window(car, Cells(x.MiddlePillar, d.IsCoupe && (d.ShortDeck || d.LongQuarter) ? x.RearPillar : x.DoorEnd), d.PillarW * 0.62, d.IsCoupe ? $"Window_Q{s}" : $"Window_R{s}");
 
         bool roomInFront = skin.ShoulderZ(x.Screen) - skin.ShoulderZ(x.FrontDoor) > 0.27; // for a small pane ahead of the door
-        if (roomInFront && !d.Forward) Window(car, Cells(x.Screen, x.FrontDoor), d.PillarW * 0.6, $"Window_Q{s}");
+        if (roomInFront && !d.DoorsOverWheels) Window(car, Cells(x.Screen, x.FrontDoor), d.PillarW * 0.6, $"Window_Q{s}");
         double behindDoors = skin.ShoulderZ(x.DoorEnd) - skin.ShoulderZ(x.RearPillar);
         bool lastPane = d.SixLight ? behindDoors > 0.3 : d.ShortDeck && !d.PanelVan && !d.IsCoupe && behindDoors > 0.42;
         if (lastPane && !d.Blind) Window(car, Cells(x.DoorEnd, x.RearPillar), d.QuarterPane ?? d.PillarW * 0.95, $"Window_C{s}");

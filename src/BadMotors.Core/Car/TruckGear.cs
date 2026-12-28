@@ -23,15 +23,16 @@ internal static class TruckGear
     private static void Tank(CarBuild car, Vec3 at, int side, double r, double length)
     {
         bool fine = car.Detail.Parts > 1, square = car.Design.Fuel == "box";
+        int round = car.Design.Trailer != "none" ? 11 : 16; // with a trailer there's enough to draw
         var middle = at.OnSide(side);
         string part = car.AddNode(new($"FuelTank_{CarBuild.Letter(side)}", Body, middle) { Part = "fuel tank" });
         Vec3 Along(double z) => middle + Vec3.Ahead * z;
         if (square) car.Box(part, middle, r * 1.9, r * 1.9, length, Material.Trim, chamfer: 0.06);
-        else car.Tube(part, [Along(-length / 2), Along(-length / 2 + 0.05), Along(length / 2 - 0.05), Along(length / 2)], [r * 0.8, r, r, r * 0.8], Material.Chrome, fine ? 16 : 8);
+        else car.Tube(part, [Along(-length / 2), Along(-length / 2 + 0.05), Along(length / 2 - 0.05), Along(length / 2)], [r * 0.8, r, r, r * 0.8], Material.Chrome, fine ? round : 8);
         if (!fine) return;
         foreach (double t in new[] { -0.28, 0.28 }) // straps
             if (square) car.Box(part, Along(t * length), r * 1.9 + 0.02, r * 1.9 + 0.02, 0.05, Material.Mechanical, chamfer: 0.06);
-            else car.Tube(part, [Along(t * length - 0.025), Along(t * length + 0.025)], r + 0.012, Material.Trim, 16);
+            else car.Tube(part, [Along(t * length - 0.025), Along(t * length + 0.025)], r + 0.012, Material.Trim, round);
         car.Tube(part, [new(side * (at.X + r * 0.45), at.Y + r * 0.7, at.Z + length * 0.4), new(side * (at.X + r * 0.62), at.Y + r * 1.02, at.Z + length * 0.4)], 0.05, Material.Trim, 8);
     }
 
@@ -56,7 +57,7 @@ internal static class TruckGear
             string part = car.AddNode(new($"Stack_{CarBuild.Letter(side)}", Body, new(at, y - 0.1, z)) { Part = "exhaust" });
             car.Tube(part, [new(at, y - 0.25, z), new(at, top - 0.12, z), new(at, top - 0.03, z - 0.03), new(at, top + 0.02, z - 0.13)], 0.055, Material.Chrome, fine ? 10 : 6);
             car.Tube(part, [new(at, guard, z), new(at, guard + 0.95, z)], 0.095, Material.Rim, fine ? 10 : 6);
-            if (fine) for (int i = 0; i < 5; i++) car.Box(part, new(side * (x + 0.088), guard + 0.16 + i * 0.155, z), 0.022, 0.09, 0.05, Material.Trim);
+            if (fine && d.Trailer == "none") for (int i = 0; i < 5; i++) car.Box(part, new(side * (x + 0.088), guard + 0.16 + i * 0.155, z), 0.022, 0.09, 0.05, Material.Trim);
         }
         if (d.Gear is "spare" or "both")
         {

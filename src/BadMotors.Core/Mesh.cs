@@ -18,6 +18,13 @@ public sealed class Face(int[] corners, Material material, FaceTag tag)
         Array.Reverse(Corners);
         if (Normals is not null) Array.Reverse(Normals);
     }
+
+    /// <summary>Turns the face round with its normals: the outside of a bowl becomes the inside.</summary>
+    public void TurnInsideOut()
+    {
+        Flip();
+        for (int i = 0; i < Normals?.Length; i++) Normals[i] *= -1;
+    }
 }
 
 /// <summary>The large patches the body skin is made of.</summary>

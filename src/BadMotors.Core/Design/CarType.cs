@@ -18,20 +18,24 @@ public sealed partial record CarType(string Id, string Label, string? Group, str
     /// <summary>Wear and dirt it has by nature, from 0 to 100.</summary>
     public (int Condition, int Dirt)? Aged { get; init; }
 
+    /// <summary>True for what the first version didn't have.</summary>
+    public bool IsNew { get; init; }
+
     /// <summary>A character with nothing to change on the bones.</summary>
     private CarType(string id, string label, string? group, string? kind, string? home) : this(id, label, group, kind, home, []) { }
 
-    /// <summary>Everything the old version knows, in its order: the place in this list decides the paint of some cars.</summary>
-    public static readonly CarType[] All = Complete([.. Everyday(), .. Characters()]);
+    /// <summary>All of them. What the old version knows comes first and in its order, because the place in this list decides the paint of those that bring no colours of their own.</summary>
+    public static readonly CarType[] All = Complete([.. Everyday(), .. Characters(), .. Trailers(), .. RailVehicles(), .. Carts(), .. Buses(), .. Machines(), .. Aircraft(), .. Boats(), .. HoverAndSciFi(), .. Future()]);
     private static readonly Dictionary<string, CarType> ById = All.ToDictionary(t => t.Id);
 
     /// <summary>True for a car that stands on a truck frame, with a body of its own behind the cab.</summary>
     public bool IsTruck => Own?.ContainsKey("load") == true;
-    /// <summary>The big rigs come with their trailers in stage five.</summary>
-    public bool IsReady => Own?.GetValueOrDefault("load") is not "fifth";
+    public bool OnRails => Group == "Rail";
+    /// <summary>True for everything with a frame of its own, from a small trailer to a tank: neither a car nor a bus, a train or a cart.</summary>
+    public bool IsMachine => Shape is not null and not "land" && Group is not ("Rail" or "Carts" or "Buses");
     public int Index => Array.IndexOf(All, this);
 
-    public static CarType Get(string id) => ById.GetValueOrDefault(id) ?? throw new FormatException($"The type \"{id}\" isn't in this version yet. There are: {string.Join(", ", All.Where(t => t.IsReady).Select(t => t.Id))}.");
+    public static CarType Get(string id) => ById.GetValueOrDefault(id) ?? throw new FormatException($"The type \"{id}\" isn't in this version yet. There are: {string.Join(", ", All.Select(t => t.Id))}.");
 
     /// <summary>
     /// Before the war and in the fifties, cars had other bones and not just other clothes. In these eras an everyday type borrows the body of a character.
@@ -72,6 +76,7 @@ public sealed partial record CarType(string Id, string Label, string? Group, str
                 };
             }
             if (whole.Kind is { } kind) whole = whole with { Bones = With(done[kind].Bones, whole.Bones) };
+            if (whole.Shape is { } shape) whole = whole with { Bones = With(whole.Bones, Proportion.Of(shape).ToDictionary(p => p.Key, _ => (object)1.0)) };
             done[type.Id] = whole;
         }
         return [.. done.Values];

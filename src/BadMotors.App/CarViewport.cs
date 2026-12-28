@@ -6,7 +6,9 @@ using Avalonia.OpenGL;
 using Avalonia.OpenGL.Controls;
 using Avalonia.Rendering;
 using Avalonia.Threading;
+using BadMotors.Core;
 using BadMotors.Rendering;
+using Image = BadMotors.Core.Image;
 
 namespace BadMotors.App;
 
@@ -18,6 +20,8 @@ public sealed class CarViewport : OpenGlControlBase, ICustomHitTest
     private float _yaw = 0.7f, _pitch = 0.24f, _distance = 10;
     private Vector3 _target, _framed;
     private Point _last;
+
+    private TaskCompletionSource<Image?>? _portrait;
 
     public event Action<string>? Failed;
 
@@ -40,6 +44,15 @@ public sealed class CarViewport : OpenGlControlBase, ICustomHitTest
         // A car of another size gets a new view, small changes leave the camera alone.
         if (before == 0 || size > before * 1.25f || size < before * 0.8f) Frame();
         RequestNextFrameRendering();
+    }
+
+    /// <summary>A small picture of the car for the garage. It's taken the next time the graphics card is at work, and it's null if that fails.</summary>
+    public Task<Image?> Portrait()
+    {
+        if (_renderer is null || _model is null) return Task.FromResult<Image?>(null);
+        _portrait ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+        RequestNextFrameRendering();
+        return _portrait.Task;
     }
 
     public void Frame(float? yaw = null, float? pitch = null)
@@ -67,6 +80,12 @@ public sealed class CarViewport : OpenGlControlBase, ICustomHitTest
     protected override void OnOpenGlRender(GlInterface gl, int framebuffer)
     {
         if (_renderer is null) return;
+        if (_portrait is { } waiting && _model is { } model)
+        {
+            _portrait = null;
+            try { waiting.SetResult(_renderer.Photograph(model, View.Portrait(model))); }
+            catch (Exception) { waiting.SetResult(null); }
+        }
         double scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         try
         {
@@ -125,7 +144,7 @@ public sealed class CarViewport : OpenGlControlBase, ICustomHitTest
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
-        _distance = Math.Clamp(_distance * MathF.Pow(0.88f, (float)e.Delta.Y), 0.5f, 100);
+        _distance = Math.Clamp(_distance * MathF.Pow(0.88f, (float)e.Delta.Y), 0.5f, Math.Max(100, _framed.Length() * 5));
         e.Handled = true;
         RequestNextFrameRendering();
     }

@@ -47,14 +47,14 @@ const jobs = {
 
   async designs() {
     const { design, TYPES, ERAS, PURPOSES, OPTIONS, CONTROLS, limits, rng } = await old('presets.js');
-    const cars = Object.keys(TYPES).filter((t) => !TYPES[t].build && TYPES[t].own?.load !== 'fifth'), eras = Object.keys(ERAS), jobs = Object.keys(PURPOSES), r = rng(2026), any = (list) => list[Math.floor(r() * list.length)];
+    const cars = Object.keys(TYPES).filter((t) => !TYPES[t].build), eras = Object.keys(ERAS), jobs = Object.keys(PURPOSES), r = rng(2026), any = (list) => list[Math.floor(r() * list.length)];
     const liveries = ['auto', 'plain', 'company', 'stripes', 'racing', 'number', 'checks', 'blocks']; // the others are for trains, aircraft and boats
-    const later = new Set(['tow', 'trailer', 'push', 'freight', 'current', 'under']), sliders = new Set(['windows', 'cab', 'shoe', 'arm', 'bucket', 'blade', 'mast', 'chord', 'body', 'rotor', 'draught']);
+    const later = new Set(['push', 'freight', 'current', 'under']), sliders = new Set(['windows', 'cab', 'shoe', 'arm', 'bucket', 'blade', 'mast', 'chord', 'body', 'rotor', 'draught']);
     const recipes = [];
     for (const type of cars) for (const era of eras) recipes.push({ type, era }, { type, era, purpose: any(jobs), seed: Math.floor(r() * 1e5) });
     for (let i = 0; i < 3000; i++) {
       const type = any(cars), set = {};
-      for (const [key, answers] of Object.entries(OPTIONS)) if (!later.has(key) && (key !== 'load' || TYPES[type].own?.load) && r() < 0.25) set[key] = any(Object.keys(answers).filter((a) => a !== 'fifth' && (key !== 'livery' || liveries.includes(a))));
+      for (const [key, answers] of Object.entries(OPTIONS)) if (!later.has(key) && (key !== 'load' || TYPES[type].own?.load) && (key !== 'trailer' || TYPES[type].own?.trailer) && r() < 0.25) set[key] = any(Object.keys(answers).filter((a) => (key !== 'livery' || liveries.includes(a))));
       for (const [, key] of CONTROLS) if (!sliders.has(key) && r() < 0.15) { const [low, high] = limits(type, key); set[key] = low + r() * (high - low); }
       recipes.push({ type, era: any(eras), purpose: any(jobs), seed: r() < 0.5 ? 0 : Math.floor(r() * 1e5), set });
     }

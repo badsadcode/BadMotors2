@@ -20,8 +20,14 @@ public static class Maths
     /// <summary>JavaScript's Math.round: halves always go up, also below zero.</summary>
     public static double Round(double x) => Math.Floor(x + 0.5);
 
-    /// <summary>JavaScript's toFixed, as a number.</summary>
-    public static double Fixed(double x, int decimals) => double.Parse(x.ToString("F" + decimals, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+    /// <summary>JavaScript's toFixed, as a number. What lies exactly halfway goes away from zero, which .NET leaves open.</summary>
+    public static double Fixed(double x, int decimals)
+    {
+        double power = Math.Pow(10, decimals), scaled = x * power;
+        bool halfway = Math.Abs(scaled - Math.Truncate(scaled)) == 0.5 && Math.FusedMultiplyAdd(x, power, -scaled) == 0;
+        if (halfway) return (Math.Truncate(scaled) + Math.CopySign(1, scaled)) / power;
+        return double.Parse(x.ToString("F" + decimals, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+    }
 
     /// <summary>Length of a vector, summed the way V8 does it. The last digit sometimes decides which of two equal triangles is cut first.</summary>
     public static double Hypot(double x, double y, double z = 0)
